@@ -7,6 +7,10 @@ local Versions = require("versions")
 
 local UI = {}
 
+-- this file sits at the extension root; derive paths from itself (Util.extension_dir
+-- depends on _PLUGIN, which some builds don't set)
+local HERE = debug.getinfo(1, "S").source:sub(2):match("^(.*)[\\/]") or "."
+
 local panel = nil
 local panel_timer = nil
 local session_id = nil
@@ -33,10 +37,14 @@ local STR = {
   versions        = { zh = "版本管理", en = "Versions" },
   settings        = { zh = "设置", en = "Settings" },
   newsprite       = { zh = "新建 64×64", en = "New 64x64" },
+  log_open        = { zh = "日志对话", en = "Log & Chat" },
   info_default    = { zh = "NVIDIA NIM - z-ai/glm-5.3-flash（免费）", en = "NVIDIA NIM - z-ai/glm-5.3-flash (free)" },
   need_prompt     = { zh = "请先输入提示词。", en = "Enter a prompt first." },
   driver_missing  = { zh = "找不到驱动：", en = "Driver not found:" },
   agent_running   = { zh = "智能体运行中（会话 %s），画布上直接看效果", en = "agent running (session %s) - see canvas" },
+  stop_confirm    = { zh = "确定要停止当前会话吗？", en = "Stop the current session?" },
+  stop_yes        = { zh = "停止", en = "Stop" },
+  stop_no         = { zh = "继续跑", en = "Keep going" },
   stop_written    = { zh = "已写入停止信号，智能体会在下一步前停下。", en = "Stop signal written. The agent will stop before its next step." },
   session_done    = { zh = "会话 %s 完成：%d 轮迭代，%d 个版本。", en = "Session %s done: %d iteration(s), %d version(s)." },
   stopped_by_user = { zh = "（已手动停止）", en = "(stopped by user)" },
@@ -55,6 +63,13 @@ local STR = {
   v_delete        = { zh = "删除", en = "Delete" },
   v_refresh       = { zh = "刷新", en = "Refresh" },
   v_deleted       = { zh = "v%02d 已删除。", en = "v%02d deleted." },
+  -- log & chat
+  ldlg_title      = { zh = "AIprite 日志与对话", en = "AIprite Log & Chat" },
+  log_send        = { zh = "发送", en = "Send" },
+  log_say         = { zh = "对 AI 说（下一轮生效）", en = "Say something to the AI (applies next turn)" },
+  log_live        = { zh = "实时日志（最新在最后）：", en = "live log (newest last):" },
+  log_no_session  = { zh = "没有正在运行的会话。先点「开始作画」。", en = "No running session. Click Run Agent first." },
+  log_empty       = { zh = "（还没有日志——AI 开口后这里会显示它的原话和工具调用）", en = "(no log yet - the AI's words and tool calls appear here)" },
   -- settings
   sdlg_title      = { zh = "AIprite 设置", en = "AIprite Settings" },
   s_model         = { zh = "模型：", en = "Model:" },
@@ -87,7 +102,7 @@ local function refresh_lang()
 end
 
 local function agent_launcher_path()
-  local dir = Util.extension_dir() .. Util.SEP .. "agent"
+  local dir = HERE .. Util.SEP .. "agent"
   -- Rust driver: single exe, no Python needed. The VBS wrapper keeps the
   -- console window hidden (the exe is a console app so CLI use still works).
   local vbs = dir .. Util.SEP .. "aiprite-agent-hidden.vbs"
@@ -95,7 +110,7 @@ local function agent_launcher_path()
   local exe = dir .. Util.SEP .. "aiprite-agent.exe"
   if app.fs.isFile(exe) then return exe end
   -- legacy fallback: Python driver
-  return Util.extension_dir() .. Util.SEP .. "AIprite Agent.cmd"
+  return HERE .. Util.SEP .. "AIprite Agent.cmd"
 end
 
 local function new_session_dir()
@@ -167,6 +182,12 @@ local function run_agent(mode)
 end
 
 function UI.stop_session()
+  local res = app.alert {
+    title = "AIprite",
+    text = t("stop_confirm"),
+    buttons = { t("stop_yes"), t("stop_no") }
+  }
+  if res ~= 1 then return end
   local cur = Bridge.read_current_session()
   local dir = cur and cur.session or Bridge.bridge_root()
   local f = io.open(dir .. Util.SEP .. "stop", "wb")
@@ -234,6 +255,7 @@ function UI.show_panel()
 
   panel:separator { text = t("sec_more") }
   panel:button { id = "versions", text = t("versions"), onclick = function() UI.show_versions() end }
+  panel:button { id = "logchat", text = t("log_open"), onclick = function() UI.show_log() end }
   panel:button { id = "settings", text = t("settings"), onclick = function() UI.show_settings() end }
   panel:button { id = "newsprite", text = t("newsprite"), onclick = function()
     local s = Sprite(64, 64, ColorMode.RGB)
@@ -368,9 +390,10 @@ function UI.show_settings()
   dlg:entry { id = "key_file", label = t("s_key_file"), text = cfg.key_file or "" }
   dlg:entry { id = "key_field", label = t("s_key_field"), text = cfg.key_field or "" }
   dlg:entry { id = "api_key", label = t("s_api_key"), text = cfg.api_key or "" }
-  dlg:slider { id = "max_iterations", label = t("s_max_iters"), min = 1, max = 100, value = math.min(tonumber(cfg.max_iterations) or 40, 100) }
-  dlg:slider { id = "screenshot_max_side", label = t("s_shot_side"), min = 128, max = 1024, value = math.min(tonumber(cfg.screenshot_max_side) or 512, 1024) }
-  dlg:slider { id = "ws_port", label = t("s_ws_port"), min = 1024, max = 65535, value = math.min(tonumber(cfg.ws_port) or 18777, 65535) }
+  -- plain number entries (sliders were clunky for exact values)
+  dlg:entry { id = "max_iterations", label = t("s_max_iters"), text = tostring(cfg.max_iterations or 40) }
+  dlg:entry { id = "screenshot_max_side", label = t("s_shot_side"), text = tostring(cfg.screenshot_max_side or 512) }
+  dlg:entry { id = "ws_port", label = t("s_ws_port"), text = tostring(cfg.ws_port or 18777) }
   dlg:combobox { id = "language", label = t("s_language"), option = cfg.language or "zh", options = { "zh", "en" } }
   dlg:check { id = "vision", text = t("s_vision"), selected = cfg.vision ~= false }
   dlg:check { id = "auto_open_panel", text = t("s_auto_open"), selected = cfg.auto_open_panel ~= false }
@@ -382,9 +405,10 @@ function UI.show_settings()
     cfg.key_file = d.key_file
     cfg.key_field = d.key_field
     cfg.api_key = d.api_key
-    cfg.max_iterations = d.max_iterations
-    cfg.screenshot_max_side = d.screenshot_max_side
-    cfg.ws_port = d.ws_port
+    -- numbers: keep the old value when the input isn't a valid number
+    cfg.max_iterations = tonumber(d.max_iterations) or cfg.max_iterations or 40
+    cfg.screenshot_max_side = tonumber(d.screenshot_max_side) or cfg.screenshot_max_side or 512
+    cfg.ws_port = tonumber(d.ws_port) or cfg.ws_port or 18777
     cfg.language = d.language
     cfg.vision = d.vision
     cfg.auto_open_panel = d.auto_open_panel
@@ -394,6 +418,116 @@ function UI.show_settings()
   end }
   dlg:button { id = "cancel", text = t("s_cancel"), onclick = function() dlg:close() end }
   dlg:show()
+end
+
+-- ---------------- log & chat -----------------------------------------------------
+
+local ldlg = nil
+local ldlg_timer = nil
+local LOG_LINES = 9
+
+function UI.show_log()
+  refresh_lang()
+  if ldlg then
+    if ldlg_timer then ldlg_timer:stop(); ldlg_timer = nil end
+    ldlg:close()
+    ldlg = nil
+  end
+  ldlg = Dialog {
+    title = t("ldlg_title"),
+    onclose = function()
+      if ldlg_timer then ldlg_timer:stop(); ldlg_timer = nil end
+      ldlg = nil
+    end
+  }
+
+  ldlg:label { id = "loghint", text = t("log_empty") }
+  for i = 1, LOG_LINES do
+    ldlg:label { id = "logline" .. i, text = "" }
+  end
+  ldlg:separator { text = t("log_say") }
+  ldlg:entry { id = "chat", text = "", focus = true }
+  ldlg:button { id = "send", text = t("log_send"), onclick = function()
+    local d = ldlg.data
+    local txt = (d.chat or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if #txt == 0 then return end
+    local cur = Bridge.read_current_session()
+    local dir = cur and cur.session
+    if not dir then
+      app.alert { title = "AIprite", text = t("log_no_session"), buttons = "OK" }
+      return
+    end
+    local f = io.open(dir .. Util.SEP .. "inbox.jsonl", "a")
+    if f then
+      f:write(json.encode({ t = "user", text = txt }) .. "\n")
+      f:close()
+    end
+    ldlg:modify { id = "chat", text = "" }
+  end }
+
+  ldlg:show { wait = false }
+
+  ldlg_timer = Timer {
+    interval = 0.5,
+    ontick = function()
+      pcall(function()
+        if not ldlg then return end
+        local cur = Bridge.read_current_session()
+        local dir = cur and cur.session
+        local lines = {}
+        if dir then
+          local raw = read_file(dir .. Util.SEP .. "log.jsonl")
+          if raw then
+            for line in raw:gmatch("[^\r\n]+") do lines[#lines + 1] = line end
+          end
+        end
+        if #lines == 0 then
+          ldlg:modify { id = "loghint", text = t("log_empty") }
+        else
+          ldlg:modify { id = "loghint", text = t("log_live") }
+        end
+        -- render the last LOG_LINES entries, oldest first (newest at bottom)
+        local shown = {}
+        local start = math.max(1, #lines - LOG_LINES + 1)
+        for i = start, #lines do
+          local ok, v = pcall(json.decode, lines[i])
+          if ok and type(v) == "table" then
+            local prefix, txt
+            if v.t == "ai" then
+              prefix = "[AI] "
+              txt = v.text or ""
+              if v.tools and #v.tools > 0 then
+                txt = txt .. "（工具: " .. table.concat(v.tools, ", ") .. "）"
+              end
+            elseif v.t == "run" then
+              prefix = "[工具] "
+              local parts = {}
+              if v.calls then
+                for _, c in ipairs(v.calls) do
+                  parts[#parts + 1] = tostring(c.tool) .. " → " .. tostring(c.result or "")
+                end
+              end
+              txt = table.concat(parts, " | ")
+            elseif v.t == "user" then
+              prefix = "[你] "
+              txt = v.text or ""
+            else
+              prefix = ""
+              txt = lines[i]
+            end
+            shown[#shown + 1] = { prefix = prefix, text = Util.truncate(txt, 110) }
+          end
+        end
+        for i = 1, LOG_LINES do
+          local item = shown[i]
+          local text = ""
+          if item then text = item.prefix .. item.text end
+          ldlg:modify { id = "logline" .. i, text = text }
+        end
+      end)
+    end
+  }
+  ldlg_timer:start()
 end
 
 function UI.init(plugin)

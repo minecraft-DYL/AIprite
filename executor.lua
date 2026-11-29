@@ -125,11 +125,17 @@ function Executor.run(actions, ctx)
       ok, res = pcall(execute_action, action, ctx)
     else
       ok, res = pcall(function()
+        local out
         app.transaction("AIprite", function()
-          results[i] = execute_action(action, ctx)
+          out = execute_action(action, ctx)
         end)
+        return out
       end)
-      if (not ok) or (type(res) == "string" and res:find("transaction failed")) then
+      local need_retry = (not ok)
+      if ok and type(res) == "string" and res:find("transaction failed", 1, true) then
+        need_retry = true
+      end
+      if need_retry then
         ok, res = pcall(execute_action, action, ctx)
       end
     end

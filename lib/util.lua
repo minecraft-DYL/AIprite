@@ -11,10 +11,16 @@ function Util.extension_dir()
   if type(_PLUGIN) == "table" and type(_PLUGIN.path) == "string" and #_PLUGIN.path > 0 then
     return _PLUGIN.path
   end
+  -- util.lua itself lives in <ext>/lib, so its own chunk path + ".." is the
+  -- extension root. (debug.getinfo(2) via pcall returns THIS file, not the
+  -- caller - pcall adds a stack level - which used to resolve to lib\.)
   local ok, info = pcall(debug.getinfo, 2, "S")
   if ok and info and type(info.source) == "string" and info.source:sub(1, 1) == "@" then
-    local p = info.source:sub(2)
-    return p:match("^(.*)[\\/][^\\/]+$") or "."
+    local lib_dir = info.source:sub(2):match("^(.*)[\\/][^\\/]+$")
+    if lib_dir then
+      local root = lib_dir:match("^(.*)[\\/][^\\/]+$")
+      if root then return root end
+    end
   end
   return "."
 end

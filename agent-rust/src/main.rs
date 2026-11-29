@@ -57,6 +57,21 @@ fn atomic_write(path: &Path, data: &str) -> std::io::Result<()> {
     Ok(())
 }
 
+/// append one JSON line to the session's conversation log (log.jsonl),
+/// which the Aseprite panel reads to show what the AI says/does
+fn append_log(session_dir: &Path, entry: &Value) {
+    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true)
+        .open(session_dir.join("log.jsonl"))
+    {
+        use std::io::Write;
+        let _ = writeln!(f, "{}", entry);
+    }
+}
+
+fn take_chars(s: &str, n: usize) -> String {
+    s.chars().take(n).collect()
+}
+
 // --------------------------------------------------------------- config ----
 
 fn defaults() -> Vec<(&'static str, Value)> {
@@ -569,11 +584,35 @@ fn run_session(session_dir: &Path, cfg: &Value) {
     let mut version_saved = false;
     let cmd_timeout = Duration::from_secs(300);
 
+    let mut inbox_pos: usize = 0;
     for it in 1..=max_iterations {
         if stop_requested(session_dir) {
             stop_reason = "stopped_by_user".into();
             log("stop file detected");
             break;
+        }
+        // pick up chat messages the user sent from the Aseprite panel
+        let inbox_path = session_dir.join("inbox.jsonl");
+        if let Ok(text) = fs::read_to_string(&inbox_path) {
+            let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+            if lines.len() > inbox_pos {
+                for line in &lines[inbox_pos..] {
+                    if let Ok(v) = serde_json::from_str::<Value>(line) {
+                        if v["t"].as_str() == Some("user") {
+                            if let Some(txt) = v["text"].as_str() {
+                                if !txt.trim().is_empty() {
+                                    messages.push(json!({ "role": "user", "content": [
+                                        { "type": "text", "text": format!("Message from the user (mid-session, follow it): {}", txt.trim()) }
+                                    ]}));
+                                    append_log(session_dir, &json!({ "t": "user", "text": take_chars(txt.trim(), 500) }));
+                                    log("user chat message injected");
+                                }
+                            }
+                        }
+                    }
+                }
+                inbox_pos = lines.len();
+            }
         }
         write_state(session_dir, json!({ "phase": "thinking", "iteration": it, "max_iterations": max_iterations }));
         log(&format!("--- iteration {}/{} ---", it, max_iterations));
@@ -654,6 +693,19 @@ fn run_session(session_dir: &Path, cfg: &Value) {
         }
         no_progress = 0;
 
+        // conversation log: what the AI said + which tools it called
+        {
+            let tool_names: Vec<&str> = actions.iter()
+                .filter_map(|a| a["tool"].as_str())
+                .collect();
+            let ai_text = msg.get("content").and_then(|c| c.as_str()).unwrap_or("");
+            append_log(session_dir, &json!({
+                "t": "ai",
+                "text": take_chars(ai_text.trim(), 500),
+                "tools": tool_names
+            }));
+        }
+
         // look-only loop breaker: if the model keeps taking screenshots /
         // reading canvas info without painting, tell it to act
         let look_only = !actions.is_empty() && actions.iter().all(|a| {
@@ -669,9 +721,28 @@ fn run_session(session_dir: &Path, cfg: &Value) {
 
         write_state(session_dir, json!({ "phase": "executing", "iteration": it, "actions": actions.len() }));
         log(&format!("executing {} action(s)", actions.len()));
-        let result = bridge.command(&Value::Array(actions), cmd_timeout);
+        let result = bridge.command(&Value::Array(actions.clone()), cmd_timeout);
 
         let results = result.get("results").and_then(|r| r.as_array()).cloned().unwrap_or_else(|| vec![json!("ERROR: no results")]);
+
+        // conversation log: tool -> short result pairs
+        {
+            let mut calls = Vec::new();
+            for (i, a) in actions.iter().enumerate() {
+                let rtext = results.get(i)
+                    .map(|v| match v {
+                        Value::String(s) => s.clone(),
+                        other => other.to_string(),
+                    })
+                    .unwrap_or_else(|| "ERROR: missing result".into());
+                calls.push(json!({
+                    "tool": a["tool"].as_str().unwrap_or("?"),
+                    "result": take_chars(rtext.trim(), 160)
+                }));
+            }
+            append_log(session_dir, &json!({ "t": "run", "calls": calls }));
+        }
+
         if !tool_calls.is_empty() {
             for (i, tc) in assistant["tool_calls"].as_array().cloned().unwrap_or_default().iter().enumerate() {
                 let rtext = results.get(i).map(|v| v.to_string()).unwrap_or_else(|| "ERROR: missing result".into());
