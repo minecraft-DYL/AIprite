@@ -12,10 +12,12 @@ end)()
 -- relative to the extension dir); make sure our folder wins
 package.path = this_dir .. "/?.lua;" .. this_dir .. "/lib/?.lua;" .. package.path
 
+local Util = require("lib.util")
 local ui = require("ui")
 local Bridge = require("bridge")
 
-local function init(plugin)
+function init(plugin)
+  Util.log("extension init")
   plugin:newCommand {
     id = "AIprite-OpenPanel",
     title = "AIprite: AI Painter Panel",

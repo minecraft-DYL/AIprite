@@ -52,6 +52,7 @@ DEFAULTS = {
     "max_iterations": 40,
     "screenshot_max_side": 512,
     "vision": True,
+    "ws_enabled": False,
     "ws_port": 18777,
     "language": "zh",
 }
@@ -329,20 +330,21 @@ class Bridge:
 
     def connect(self, timeout=8.0):
         os.makedirs(self.session_dir, exist_ok=True)
-        ws = WSServer(int(self.cfg.get("ws_port") or 18777), self._on_message)
-        ws.start()
-        log("waiting for Aseprite plugin on ws://127.0.0.1:%d ..." % ws.port)
-        t0 = time.time()
-        while time.time() - t0 < timeout:
-            if ws.connected.is_set():
-                self.ws = ws
-                self.mode = "ws"
-                log("transport: websocket")
-                return
-            time.sleep(0.1)
-        ws.close()
+        if self.cfg.get("ws_enabled"):
+            ws = WSServer(int(self.cfg.get("ws_port") or 18777), self._on_message)
+            ws.start()
+            log("waiting for Aseprite plugin on ws://127.0.0.1:%d ..." % ws.port)
+            t0 = time.time()
+            while time.time() - t0 < timeout:
+                if ws.connected.is_set():
+                    self.ws = ws
+                    self.mode = "ws"
+                    log("transport: websocket")
+                    return
+                time.sleep(0.1)
+            ws.close()
         self.mode = "file"
-        log("transport: file queue (plugin not connected)")
+        log("transport: file queue")
 
     # ---- command execution ----
     def command(self, actions, timeout=300.0):

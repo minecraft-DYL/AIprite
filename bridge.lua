@@ -221,12 +221,16 @@ end
 function Bridge.start()
   if B.started_at then return end
   B.started_at = os.time()
-  Util.ensure_dir(Bridge.bridge_root())
-  local cfg = Util.load_config()
-  Bridge.start_ws(cfg.ws_port)
-  Bridge.start_timer()
-  Bridge.set_status("bridge running")
-  Util.log("bridge started (ws=" .. tostring(B.ws_connected) .. ")")
+  local okStart, startErr = pcall(function()
+    Util.ensure_dir(Bridge.bridge_root())
+    local cfg = Util.load_config()
+    if cfg.ws_enabled then
+      Bridge.start_ws(cfg.ws_port)
+    end
+    Bridge.start_timer()
+    Bridge.set_status("bridge running")
+  end)
+  Util.log("bridge started ok=" .. tostring(okStart) .. (okStart and "" or (" err=" .. tostring(startErr))))
 end
 
 function Bridge.stop()
