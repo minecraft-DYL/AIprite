@@ -18,24 +18,28 @@ local Bridge = require("bridge")
 
 function init(plugin)
   Util.log("extension init")
+  -- commands live in File > Scripts (group id "file_scripts" in gui.xml;
+  -- "view_scripts" does not exist, commands registered there show nowhere)
+  plugin:newMenuSeparator { group = "file_scripts" }
+
   plugin:newCommand {
     id = "AIprite-OpenPanel",
-    title = "AIprite: AI Painter Panel",
-    group = "view_scripts",
+    title = "AIprite: AI 画师面板 / AI Painter Panel",
+    group = "file_scripts",
     onclick = function() ui.show_panel() end
   }
 
   plugin:newCommand {
     id = "AIprite-Versions",
-    title = "AIprite: Version Manager",
-    group = "view_scripts",
+    title = "AIprite: 版本管理 / Version Manager",
+    group = "file_scripts",
     onclick = function() ui.show_versions() end
   }
 
   plugin:newCommand {
     id = "AIprite-StopSession",
-    title = "AIprite: Stop Agent Session",
-    group = "view_scripts",
+    title = "AIprite: 停止会话 / Stop Agent Session",
+    group = "file_scripts",
     onclick = function() ui.stop_session() end
   }
 
@@ -44,6 +48,14 @@ function init(plugin)
   Bridge.start()
 
   ui.init(plugin)
+
+  -- open the painter panel automatically so it's discoverable; the keyboard
+  -- shortcut may not be imported when the extension is copied in manually.
+  -- opt out with "auto_open_panel": false in config.json
+  local ok, cfg = pcall(function() return Util.load_config() end)
+  if ok and cfg and cfg.auto_open_panel ~= false then
+    pcall(function() ui.show_panel() end)
+  end
 end
 
 function exit(plugin)

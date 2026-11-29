@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <keys>
   <key command="AIprite-OpenPanel" context="Normal" mac="Cmd+Shift+A" win="Ctrl+Shift+A" linux="Ctrl+Shift+A" />
-  <key command="AIprite-Versions" context="Normal" mac="Cmd+Shift+V" win="Ctrl+Shift+V" linux="Ctrl+Shift+V" />
+  <key command="AIprite-Versions" context="Normal" mac="Alt+Cmd+V" win="Alt+Shift+V" linux="Alt+Shift+V" />
 </keys>

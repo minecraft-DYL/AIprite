@@ -1,4 +1,5 @@
 -- ui.lua - AIprite dialogs: main panel, version manager, settings
+-- Bilingual (zh/en) UI strings; language follows config.json "language"
 local json = require("lib.json")
 local Util = require("lib.util")
 local Bridge = require("bridge")
@@ -9,6 +10,81 @@ local UI = {}
 local panel = nil
 local panel_timer = nil
 local session_id = nil
+
+-- ---------------- strings ------------------------------------------------------
+-- zh = default; en = fallback for everything missing
+local STR = {
+  panel_title     = { zh = "AIprite - AI 画师", en = "AIprite - AI Painter" },
+  bridge_starting = { zh = "桥接：启动中...", en = "bridge: starting..." },
+  bridge_idle     = { zh = "桥接：空闲", en = "bridge: idle" },
+  bridge_stopped  = { zh = "桥接：已停止", en = "bridge: stopped" },
+  sec_prompt      = { zh = "提示词", en = "Prompt" },
+  attach_title    = { zh = "选择附件（任意类型）", en = "Attach file (any type)" },
+  attach_add      = { zh = "+ 添加附件", en = "+ Attach" },
+  attach_clear    = { zh = "清除", en = "Clear" },
+  attach_none     = { zh = "附件：无", en = "attachments: (none)" },
+  attach_prefix   = { zh = "附件：", en = "attachments: " },
+  vision_check    = { zh = "让 AI 看得见画布（视觉）", en = "Let the AI see the canvas (vision)" },
+  sec_agent       = { zh = "智能体", en = "Agent" },
+  run             = { zh = "开始作画", en = "Run Agent" },
+  review          = { zh = "点评建议", en = "Suggest" },
+  stop            = { zh = "停止", en = "Stop" },
+  sec_more        = { zh = "更多", en = "More" },
+  versions        = { zh = "版本管理", en = "Versions" },
+  settings        = { zh = "设置", en = "Settings" },
+  newsprite       = { zh = "新建 64×64", en = "New 64x64" },
+  info_default    = { zh = "NVIDIA NIM - z-ai/glm-5.3-flash（免费）", en = "NVIDIA NIM - z-ai/glm-5.3-flash (free)" },
+  need_prompt     = { zh = "请先输入提示词。", en = "Enter a prompt first." },
+  driver_missing  = { zh = "找不到驱动：", en = "Driver not found:" },
+  agent_running   = { zh = "智能体运行中（会话 %s），画布上直接看效果", en = "agent running (session %s) - see canvas" },
+  stop_written    = { zh = "已写入停止信号，智能体会在下一步前停下。", en = "Stop signal written. The agent will stop before its next step." },
+  session_done    = { zh = "会话 %s 完成：%d 轮迭代，%d 个版本。", en = "Session %s done: %d iteration(s), %d version(s)." },
+  stopped_by_user = { zh = "（已手动停止）", en = "(stopped by user)" },
+  -- phases from the agent's state.json
+  ph_starting     = { zh = "启动中", en = "starting" },
+  ph_thinking     = { zh = "思考中（第 %d/%d 轮）", en = "thinking (iter %d/%d)" },
+  ph_executing    = { zh = "作画中（第 %d 轮，%d 个操作）", en = "executing (iter %d, %d actions)" },
+  ph_looking      = { zh = "观察画布（第 %d 轮）", en = "looking (iter %d)" },
+  ph_done         = { zh = "已完成", en = "done" },
+  -- version manager
+  vdlg_title      = { zh = "AIprite 版本管理", en = "AIprite Versions" },
+  v_no_sprite     = { zh = "没有活动精灵。", en = "No active sprite." },
+  v_store         = { zh = "存储位置：", en = "store: " },
+  v_empty         = { zh = "还没有版本。AI 每完成一代会自动保存一个。", en = "No versions yet. The agent saves one per generation." },
+  v_open          = { zh = "打开", en = "Open" },
+  v_delete        = { zh = "删除", en = "Delete" },
+  v_refresh       = { zh = "刷新", en = "Refresh" },
+  v_deleted       = { zh = "v%02d 已删除。", en = "v%02d deleted." },
+  -- settings
+  sdlg_title      = { zh = "AIprite 设置", en = "AIprite Settings" },
+  s_model         = { zh = "模型：", en = "Model:" },
+  s_vision_model  = { zh = "视觉模型（留空=同模型）：", en = "Vision model (empty=same):" },
+  s_base_url      = { zh = "API 地址：", en = "Base URL:" },
+  s_key_file      = { zh = "密钥文件：", en = "Key file:" },
+  s_key_field     = { zh = "密钥字段：", en = "Key field:" },
+  s_api_key       = { zh = "API 密钥（可选，直接填）：", en = "API key (inline, optional):" },
+  s_max_iters     = { zh = "最大迭代轮数：", en = "Max iterations:" },
+  s_shot_side     = { zh = "截图最长边：", en = "Screenshot max side:" },
+  s_ws_port       = { zh = "WS 端口：", en = "WS port:" },
+  s_language      = { zh = "界面/AI 语言：", en = "UI/Agent language:" },
+  s_vision        = { zh = "启用视觉", en = "Vision enabled" },
+  s_auto_open     = { zh = "启动时自动打开面板", en = "Auto-open panel on startup" },
+  s_save          = { zh = "保存", en = "Save" },
+  s_cancel        = { zh = "取消", en = "Cancel" },
+  s_saved         = { zh = "设置已保存到 ", en = "Settings saved to " },
+}
+
+local ui_lang = "zh"
+local function t(key)
+  local entry = STR[key]
+  if not entry then return key end
+  return entry[ui_lang] or entry.en or key
+end
+
+local function refresh_lang()
+  local ok, cfg = pcall(function() return Util.load_config() end)
+  ui_lang = (ok and cfg and cfg.language == "en") and "en" or "zh"
+end
 
 local function agent_launcher_path()
   local dir = Util.extension_dir() .. Util.SEP .. "agent"
@@ -32,7 +108,7 @@ end
 local function launch_driver()
   local cmd = agent_launcher_path()
   if not app.fs.isFile(cmd) then
-    app.alert { title = "AIprite", text = "Driver not found:\n" .. cmd, buttons = "OK" }
+    app.alert { title = "AIprite", text = t("driver_missing") .. "\n" .. cmd, buttons = "OK" }
     return false
   end
   app.command.Launch { path = cmd }
@@ -52,19 +128,19 @@ end
 local attachments = {}
 
 local function attachments_label()
-  if #attachments == 0 then return "attachments: (none)" end
+  if #attachments == 0 then return t("attach_none") end
   local names = {}
   for i, a in ipairs(attachments) do
     names[#names + 1] = i .. "." .. app.fs.fileName(a)
   end
-  return "attachments: " .. table.concat(names, ", ")
+  return t("attach_prefix") .. table.concat(names, ", ")
 end
 
 local function run_agent(mode)
   local d = panel.data
   local prompt = (mode == "review") and "" or (d.prompt or "")
   if mode ~= "review" and #prompt:gsub("%s", "") == 0 then
-    app.alert { title = "AIprite", text = "Enter a prompt first.", buttons = "OK" }
+    app.alert { title = "AIprite", text = t("need_prompt"), buttons = "OK" }
     return
   end
   local cfg = Util.load_config()
@@ -86,7 +162,7 @@ local function run_agent(mode)
   Bridge.set_session(dir, d.vision)
   Bridge.set_status("session " .. id .. " launched")
   if launch_driver() then
-    panel:modify { id = "status", text = "agent running (session " .. id .. ") - see console window" }
+    panel:modify { id = "status", text = t("agent_running"):format(id) }
   end
 end
 
@@ -96,10 +172,29 @@ function UI.stop_session()
   local f = io.open(dir .. Util.SEP .. "stop", "wb")
   if f then f:write("stop"); f:close() end
   Bridge.set_status("stop requested")
-  app.alert { title = "AIprite", text = "Stop signal written. The agent will stop before its next step.", buttons = "OK" }
+  app.alert { title = "AIprite", text = t("stop_written"), buttons = "OK" }
+end
+
+-- translate one agent phase (state.json) into a human string
+local function phase_text(st)
+  if type(st) ~= "table" then return nil end
+  local phase = st.phase
+  if phase == "thinking" then
+    return t("ph_thinking"):format(st.iteration or 0, st.max_iterations or 0)
+  elseif phase == "executing" then
+    return t("ph_executing"):format(st.iteration or 0, st.actions or 1)
+  elseif phase == "looking" then
+    return t("ph_looking"):format(st.iteration or 0)
+  elseif phase == "done" then
+    return t("ph_done")
+  elseif phase == "starting" then
+    return t("ph_starting")
+  end
+  return nil
 end
 
 function UI.show_panel()
+  refresh_lang()
   if panel then
     panel:close()
     panel = nil
@@ -107,45 +202,45 @@ function UI.show_panel()
   end
   local cfg = Util.load_config()
   panel = Dialog {
-    title = "AIprite - AI Painter",
+    title = t("panel_title"),
     onclose = function()
       if panel_timer then panel_timer:stop(); panel_timer = nil end
       panel = nil
     end
   }
 
-  panel:label { id = "status", text = "bridge: starting...", focus = false }
-  panel:separator { text = "Prompt" }
+  panel:label { id = "status", text = t("bridge_starting"), focus = false }
+  panel:separator { text = t("sec_prompt") }
   panel:entry { id = "prompt", text = "", focus = true }
-  panel:file { id = "attachfile", title = "Attach file (any type)", open = true }
-  panel:button { id = "addattach", text = "+ Attach", onclick = function()
+  panel:file { id = "attachfile", title = t("attach_title"), open = true }
+  panel:button { id = "addattach", text = t("attach_add"), onclick = function()
     local d = panel.data
     if d.attachfile and d.attachfile ~= "" then
       attachments[#attachments + 1] = d.attachfile
       panel:modify { id = "attachlabel", text = attachments_label() }
     end
   end }
-  panel:button { id = "clearattach", text = "Clear", onclick = function()
+  panel:button { id = "clearattach", text = t("attach_clear"), onclick = function()
     attachments = {}
     panel:modify { id = "attachlabel", text = attachments_label() }
   end }
   panel:label { id = "attachlabel", text = attachments_label() }
-  panel:check { id = "vision", text = "Let the AI see the canvas (vision)", selected = cfg.vision ~= false }
+  panel:check { id = "vision", text = t("vision_check"), selected = cfg.vision ~= false }
 
-  panel:separator { text = "Agent" }
-  panel:button { id = "run", text = "Run Agent", focus = false, onclick = function() run_agent("run") end }
-  panel:button { id = "review", text = "Suggest", onclick = function() run_agent("review") end }
-  panel:button { id = "stop", text = "Stop", onclick = function() UI.stop_session() end }
+  panel:separator { text = t("sec_agent") }
+  panel:button { id = "run", text = t("run"), focus = false, onclick = function() run_agent("run") end }
+  panel:button { id = "review", text = t("review"), onclick = function() run_agent("review") end }
+  panel:button { id = "stop", text = t("stop"), onclick = function() UI.stop_session() end }
 
-  panel:separator { text = "More" }
-  panel:button { id = "versions", text = "Versions", onclick = function() UI.show_versions() end }
-  panel:button { id = "settings", text = "Settings", onclick = function() UI.show_settings() end }
-  panel:button { id = "newsprite", text = "New 64x64", onclick = function()
+  panel:separator { text = t("sec_more") }
+  panel:button { id = "versions", text = t("versions"), onclick = function() UI.show_versions() end }
+  panel:button { id = "settings", text = t("settings"), onclick = function() UI.show_settings() end }
+  panel:button { id = "newsprite", text = t("newsprite"), onclick = function()
     local s = Sprite(64, 64, ColorMode.RGB)
     app.activeSprite = s
   end }
 
-  panel:label { id = "info", text = "NVIDIA NIM - z-ai/glm-5.3-flash (free)" }
+  panel:label { id = "info", text = t("info_default") }
 
   panel:show { wait = false }
 
@@ -153,11 +248,26 @@ function UI.show_panel()
     interval = 0.6,
     ontick = function()
       pcall(function()
-        local st = read_file(Bridge.bridge_root() .. Util.SEP .. "status.json")
-        local text = "bridge: idle"
-        if st then
-          local s = json.decode(st)
-          if type(s) == "table" and s.status then text = s.status end
+        -- live phase from the agent's state.json (beats static status)
+        local text = nil
+        if session_id then
+          local sdir = Bridge.bridge_root() .. Util.SEP .. "sessions" .. Util.SEP .. session_id
+          local raw = read_file(sdir .. Util.SEP .. "state.json")
+          if raw then
+            local ok, st = pcall(json.decode, raw)
+            if ok then text = phase_text(st) end
+          end
+        end
+        if not text then
+          local st = read_file(Bridge.bridge_root() .. Util.SEP .. "status.json")
+          text = t("bridge_idle")
+          if st then
+            local s = json.decode(st)
+            if type(s) == "table" and s.status then
+              if s.status == "bridge stopped" then text = t("bridge_stopped")
+              else text = s.status end
+            end
+          end
         end
         if Bridge.get_status().ws then text = text .. " [ws]" end
         panel:modify { id = "status", text = text }
@@ -169,8 +279,8 @@ function UI.show_panel()
             local sm = json.decode(summ)
             if type(sm) == "table" and not sm.reported then
               sm.reported = true
-              local msg = ("Session %s done: %d iteration(s), %d version(s)."):format(session_id, sm.iterations or 0, sm.versions or 0)
-              if sm.stopped_by_user then msg = msg .. " (stopped by user)" end
+              local msg = t("session_done"):format(session_id, sm.iterations or 0, sm.versions or 0)
+              if sm.stopped_by_user then msg = msg .. " " .. t("stopped_by_user") end
               if sm.finish and sm.finish.summary then msg = msg .. "\n" .. Util.truncate(sm.finish.summary, 220) end
               panel:modify { id = "info", text = Util.truncate(msg, 240) }
               local wf = io.open(dir .. Util.SEP .. "summary.json", "wb")
@@ -198,43 +308,44 @@ local function version_items(sprite)
 end
 
 function UI.show_versions()
+  refresh_lang()
   local sprite = app.activeSprite
   if vdlg then vdlg:close(); vdlg = nil end
-  vdlg = Dialog { title = "AIprite Versions", onclose = function() vdlg = nil end }
+  vdlg = Dialog { title = t("vdlg_title"), onclose = function() vdlg = nil end }
   if not sprite then
-    vdlg:label { text = "No active sprite." }
+    vdlg:label { text = t("v_no_sprite") }
     vdlg:show { wait = false }
     return
   end
   local list, items = version_items(sprite)
   local dir = Versions.dir_for(sprite)
-  vdlg:label { text = "store: " .. dir }
+  vdlg:label { text = t("v_store") .. dir }
   if #items == 0 then
-    vdlg:label { text = "No versions yet. The agent saves one per generation." }
+    vdlg:label { text = t("v_empty") }
   end
   local combo = nil
   if #items > 0 then
     combo = vdlg:combobox { id = "vsel", option = items[#items], options = items }
   end
   vdlg:label { id = "vdetail", text = "" }
-  vdlg:button { id = "vopen", text = "Open", onclick = function()
+  vdlg:button { id = "vopen", text = t("v_open"), onclick = function()
     if not combo then return end
     local sel = vdlg.data.vsel or ""
     local n = tonumber(sel:match("^v(%d+)"))
     if n then Versions.open(sprite, n) end
   end }
-  vdlg:button { id = "vdel", text = "Delete", onclick = function()
+  vdlg:button { id = "vdel", text = t("v_delete"), onclick = function()
     if not combo then return end
     local sel = vdlg.data.vsel or ""
     local n = tonumber(sel:match("^v(%d+)"))
     if n then
       Versions.delete(sprite, n)
-      app.alert { title = "AIprite", text = ("v%02d deleted."):format(n), buttons = "OK" }
+      app.alert { title = "AIprite", text = t("v_deleted"):format(n), buttons = "OK" }
       vdlg:close()
       UI.show_versions()
     end
   end }
-  vdlg:button { id = "vrefresh", text = "Refresh", onclick = function()
+  vdlg:button { id = "vrefresh", text = t("v_refresh"), onclick = function()
     vdlg:close()
     UI.show_versions()
   end }
@@ -248,20 +359,22 @@ end
 -- ---------------- settings -------------------------------------------------------
 
 function UI.show_settings()
+  refresh_lang()
   local cfg = Util.load_config()
-  local dlg = Dialog { title = "AIprite Settings" }
-  dlg:entry { id = "model", label = "Model:", text = cfg.model or "" }
-  dlg:entry { id = "vision_model", label = "Vision model (empty=same):", text = cfg.vision_model or "" }
-  dlg:entry { id = "base_url", label = "Base URL:", text = cfg.base_url or "" }
-  dlg:entry { id = "key_file", label = "Key file:", text = cfg.key_file or "" }
-  dlg:entry { id = "key_field", label = "Key field:", text = cfg.key_field or "" }
-  dlg:entry { id = "api_key", label = "API key (inline, optional):", text = cfg.api_key or "" }
-  dlg:slider { id = "max_iterations", label = "Max iterations:", min = 1, max = 100, value = math.min(tonumber(cfg.max_iterations) or 40, 100) }
-  dlg:slider { id = "screenshot_max_side", label = "Screenshot max side:", min = 128, max = 1024, value = math.min(tonumber(cfg.screenshot_max_side) or 512, 1024) }
-  dlg:slider { id = "ws_port", label = "WS port:", min = 1024, max = 65535, value = math.min(tonumber(cfg.ws_port) or 18777, 65535) }
-  dlg:combobox { id = "language", label = "Agent language:", option = cfg.language or "zh", options = { "zh", "en" } }
-  dlg:check { id = "vision", text = "Vision enabled", selected = cfg.vision ~= false }
-  dlg:button { id = "save", text = "Save", onclick = function()
+  local dlg = Dialog { title = t("sdlg_title") }
+  dlg:entry { id = "model", label = t("s_model"), text = cfg.model or "" }
+  dlg:entry { id = "vision_model", label = t("s_vision_model"), text = cfg.vision_model or "" }
+  dlg:entry { id = "base_url", label = t("s_base_url"), text = cfg.base_url or "" }
+  dlg:entry { id = "key_file", label = t("s_key_file"), text = cfg.key_file or "" }
+  dlg:entry { id = "key_field", label = t("s_key_field"), text = cfg.key_field or "" }
+  dlg:entry { id = "api_key", label = t("s_api_key"), text = cfg.api_key or "" }
+  dlg:slider { id = "max_iterations", label = t("s_max_iters"), min = 1, max = 100, value = math.min(tonumber(cfg.max_iterations) or 40, 100) }
+  dlg:slider { id = "screenshot_max_side", label = t("s_shot_side"), min = 128, max = 1024, value = math.min(tonumber(cfg.screenshot_max_side) or 512, 1024) }
+  dlg:slider { id = "ws_port", label = t("s_ws_port"), min = 1024, max = 65535, value = math.min(tonumber(cfg.ws_port) or 18777, 65535) }
+  dlg:combobox { id = "language", label = t("s_language"), option = cfg.language or "zh", options = { "zh", "en" } }
+  dlg:check { id = "vision", text = t("s_vision"), selected = cfg.vision ~= false }
+  dlg:check { id = "auto_open_panel", text = t("s_auto_open"), selected = cfg.auto_open_panel ~= false }
+  dlg:button { id = "save", text = t("s_save"), onclick = function()
     local d = dlg.data
     cfg.model = d.model
     cfg.vision_model = d.vision_model
@@ -274,11 +387,12 @@ function UI.show_settings()
     cfg.ws_port = d.ws_port
     cfg.language = d.language
     cfg.vision = d.vision
+    cfg.auto_open_panel = d.auto_open_panel
     Util.save_config(cfg)
-    app.alert { title = "AIprite", text = "Settings saved to " .. Util.config_path(), buttons = "OK" }
+    app.alert { title = "AIprite", text = t("s_saved") .. Util.config_path(), buttons = "OK" }
     dlg:close()
   end }
-  dlg:button { id = "cancel", text = "Cancel", onclick = function() dlg:close() end }
+  dlg:button { id = "cancel", text = t("s_cancel"), onclick = function() dlg:close() end }
   dlg:show()
 end
 

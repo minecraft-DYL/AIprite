@@ -28,7 +28,7 @@ function Executor.make_ctx(session_dir, cfg)
   -- Composites layers in Lua (RGB) + Image:saveAs - independent from the
   -- editor's render state, so it works in GUI and batch mode alike.
   function ctx.screenshot(max_side_override)
-    local s = app.activeSprite
+    local s = ctx.sprite()
     if not s then error("no active sprite") end
     Util.ensure_dir(session_dir)
     local max_side = max_side_override and max_side_override > 0 and max_side_override
@@ -75,7 +75,7 @@ function Executor.make_ctx(session_dir, cfg)
   end
 
   function ctx.save_version(label, evaluation)
-    local s = app.activeSprite
+    local s = ctx.sprite()
     if not s then error("no active sprite") end
     local msg, n, base = Versions.save(s, label, evaluation)
     ctx.last_version = n
@@ -115,12 +115,29 @@ function Executor.run(actions, ctx)
   local results = {}
   app.refresh()
   for i, action in ipairs(actions) do
-    local ok, res = pcall(function()
-      app.transaction("AIprite", function()
-        results[i] = execute_action(action, ctx)
+    -- GUI Aseprite refuses to create/destroy sprites inside a transaction
+    -- (e.g. new_sprite / open_file with no document open). Try a transaction
+    -- first (nice undo grouping); if the app rejects it, run the action bare.
+    local name = action and (action.tool or action.name or action.action)
+    local bare = (name == "new_sprite") or (name == "open_file") or (name == "close_file")
+    local ok, res
+    if bare then
+      ok, res = pcall(execute_action, action, ctx)
+    else
+      ok, res = pcall(function()
+        app.transaction("AIprite", function()
+          results[i] = execute_action(action, ctx)
+        end)
       end)
-    end)
-    if not ok then results[i] = "ERROR: transaction failed: " .. tostring(res) end
+      if (not ok) or (type(res) == "string" and res:find("transaction failed")) then
+        ok, res = pcall(execute_action, action, ctx)
+      end
+    end
+    if ok then
+      results[i] = res
+    else
+      results[i] = "ERROR: " .. tostring(res)
+    end
     if ctx.finish_requested then break end
   end
   app.refresh()

@@ -647,19 +647,17 @@ tool("draw_ellipse", "Draw an ellipse/circle (stroke, or filled with fill=true) 
     end
   end)
   if bool(args.fill, false) then
-    for yy = y, math.min(y + h - 1, img.height - 1) do
-      if yy >= 0 then
-        local xs = nil
-        for xx = math.max(0, x), math.min(x + w - 1, img.width - 1) do
-          if mask[yy * img.width + xx] then
-            if xs == nil then xs = xx end
-          elseif xs then
-            for f2 = xs, xx - 1 do put(img, f2, yy, pv) end
-            xs = nil
-          end
-        end
-        if xs then
-          for f2 = xs, math.min(x + w - 1, img.width - 1) do put(img, f2, yy, pv) end
+    -- point-in-ellipse test per pixel (scanline-between-outline-pairs misses
+    -- the interior between separate outline spans on concave rows)
+    local a = w / 2
+    local b = h / 2
+    local cx, cy = x + a, y + b
+    for yy = math.max(0, y), math.min(y + h - 1, img.height - 1) do
+      for xx = math.max(0, x), math.min(x + w - 1, img.width - 1) do
+        local nx = (xx + 0.5 - cx) / a
+        local ny = (yy + 0.5 - cy) / b
+        if nx * nx + ny * ny <= 1.0 then
+          put(img, xx, yy, pv)
         end
       end
     end

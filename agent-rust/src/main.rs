@@ -565,6 +565,7 @@ fn run_session(session_dir: &Path, cfg: &Value) {
     let mut summary = json!({ "ok": false, "iterations": 0, "versions": 0, "mode": mode });
     let mut stop_reason = "max_iterations".to_string();
     let mut no_progress = 0i32;
+    let mut look_streak = 0i32;
     let mut version_saved = false;
     let cmd_timeout = Duration::from_secs(300);
 
@@ -652,6 +653,19 @@ fn run_session(session_dir: &Path, cfg: &Value) {
             }
         }
         no_progress = 0;
+
+        // look-only loop breaker: if the model keeps taking screenshots /
+        // reading canvas info without painting, tell it to act
+        let look_only = !actions.is_empty() && actions.iter().all(|a| {
+            matches!(a["tool"].as_str(), Some("screenshot") | Some("get_canvas_info") | Some("get_palette"))
+        });
+        if look_only { look_streak += 1; } else { look_streak = 0; }
+        if look_streak >= 3 {
+            messages.push(json!({ "role": "user", "content": [
+                { "type": "text", "text": "You have only been LOOKING for several turns without changing anything. ACT NOW: draw/paint/fix the artwork with the drawing tools (draw_pixels, draw_rect, draw_ellipse, draw_line, flood_fill, ...). One more look is not needed - you already have the screenshot." }
+            ]}));
+            look_streak = 0;
+        }
 
         write_state(session_dir, json!({ "phase": "executing", "iteration": it, "actions": actions.len() }));
         log(&format!("executing {} action(s)", actions.len()));
