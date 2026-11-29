@@ -1,0 +1,10 @@
+# AIprite repo ignores
+*.log
+*.tmp
+_bridge/
+out/
+dist/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
