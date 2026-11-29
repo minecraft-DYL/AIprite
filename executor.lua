@@ -37,6 +37,15 @@ function Executor.make_ctx(session_dir, cfg)
     local fnum = 1
     if app.frame and app.frame.sprite == s then fnum = app.frame.frameNumber end
     local comp = Image(s.width, s.height, ColorMode.RGB)
+    -- transparency = checkerboard (what the user sees in the editor), so the
+    -- model never mistakes an empty canvas for a black-filled one
+    local cell = 8
+    for yy = 0, s.height - 1 do
+      for xx = 0, s.width - 1 do
+        local odd = (math.floor(xx / cell) + math.floor(yy / cell)) % 2 == 1
+        comp:drawPixel(xx, yy, app.pixelColor.rgba(odd and 204 or 255, odd and 204 or 255, odd and 204 or 255, 255))
+      end
+    end
     for _, layer in ipairs(s.layers) do
       if layer.isVisible then
         local cel = layer:cel(fnum)

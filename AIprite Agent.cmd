@@ -1,7 +1,12 @@
 @echo off
-rem AIprite agent driver launcher - runs the Python bridge that talks to NVIDIA NIM
+rem AIprite agent driver launcher (manual / CLI use).
+rem Prefers the bundled Rust exe; falls back to the Python driver.
 setlocal
 set "DIR=%~dp0"
+if exist "%DIR%agent\aiprite-agent.exe" (
+  "%DIR%agent\aiprite-agent.exe" %*
+  goto :end
+)
 where python >nul 2>nul
 if %errorlevel%==0 (
   python "%DIR%agent\aiprite_agent.py" %*
@@ -12,9 +17,9 @@ if %errorlevel%==0 (
   py -3 "%DIR%agent\aiprite_agent.py" %*
   goto :end
 )
-echo [AIprite] Python 3 was not found on PATH.
-echo Install Python 3.8+ from https://www.python.org/downloads/
-echo (no pip packages needed - the driver uses only the standard library)
+echo [AIprite] The agent exe was not found and Python 3 is not installed.
+echo Re-run install.bat, or build the driver:
+echo   cd agent-rust ^&^& cargo build --release
 pause
 :end
 endlocal

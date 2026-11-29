@@ -1,10 +1,4 @@
-# AIprite repo ignores
-*.log
-*.tmp
-_bridge/
-out/
-dist/
-__pycache__/
-*.pyc
-.DS_Store
-Thumbs.db
+agent-rust/target/*
+!agent-rust/target/release/
+agent-rust/target/release/*
+!agent-rust/target/release/aiprite-agent.exe

@@ -15,21 +15,21 @@
 ## 工作原理
 
 ```
-┌────────────── Aseprite ──────────────┐         ┌──── Python 驱动（纯标准库）────┐
-│  AIprite 扩展                         │         │  NVIDIA NIM（chat + tools）    │
-│   ├─ 50 个画图工具（Lua）              │ ◄──────► │  视觉：画布截图 → base64 → VLM │
-│   ├─ WebSocket 客户端 ────────────────┼─ ws ───►│  ▲ 工具调用      │ 截图        │
-│   └─ Timer + 文件队列兜底             │  文件    │  └── 智能体循环：画 → 看 → 自查 │
-└──────────────────────────────────────┘         └────────────────────────────────┘
+┌────────────── Aseprite ──────────────┐         ┌──── aiprite-agent（Rust 单文件）────┐
+│  AIprite 扩展                         │         │  NVIDIA NIM（chat + tools）        │
+│   ├─ 50 个画图工具（Lua）              │ ◄──────► │  视觉：画布截图 → base64 → VLM     │
+│   ├─ WebSocket 客户端 ────────────────┼─ ws ───►│  ▲ 工具调用      │ 截图            │
+│   └─ Timer + 文件队列兜底             │  文件    │  └── 智能体循环：画 → 看 → 自查     │
+└──────────────────────────────────────┘         └────────────────────────────────────┘
 ```
 
-扩展负责执行工具调用；驱动负责对话与 API 调用（Aseprite 的 Lua 沙箱不能启动进程也不能发 HTTP）。传输优先 WebSocket（实时、不卡界面），自动降级为 JSON 文件队列。
+扩展负责执行工具调用；驱动负责对话与 API 调用（Aseprite 的 Lua 沙箱不能启动进程也不能发 HTTP）。驱动是**编译好的单个 exe（约 1.8 MB，零依赖、无需 Python）**，从 Aseprite 面板启动时通过 VBS 包装器隐藏控制台窗口。传输优先 WebSocket（实时、不卡界面），自动降级为 JSON 文件队列。
 
 ## 安装
 
-需求：**Aseprite 1.3+**、**Python 3.8+**（只用标准库，无需 pip）。
+需求：**Aseprite 1.3+**。驱动已编译好随包提供，**不需要 Python、不需要 Node**。
 
-1. 下载/克隆本仓库。
+1. 下载/克隆本仓库（或直接下 release 里的 `AIprite-extension-vX.zip` 解压）。
 2. 双击 `install.bat`（把扩展装进 `%APPDATA%\Aseprite\extensions\AIprite` 并生成默认配置）。
 3. 配置 NVIDIA NIM 密钥：若存在 `D:\key.jsonl` 会自动读取其中的 `NVIDIA_API_KEY`；否则编辑 `%APPDATA%\Aseprite\AIprite\config.json`：
 

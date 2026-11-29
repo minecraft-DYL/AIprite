@@ -17,7 +17,7 @@ Let an LLM paint **inside Aseprite**. You type a prompt, the AI sees the canvas,
 ## How it works
 
 ```
-┌────────────── Aseprite ──────────────┐         ┌────── Python driver (stdlib only) ──────┐
+┌────────────── Aseprite ──────────────┐         ┌───── aiprite-agent (Rust, single exe) ──┐
 │  AIprite extension                   │         │  NVIDIA NIM  (chat completions + tools) │
 │   ├─ 50 painting tools (Lua)         │ ◄──────► │  vision: canvas screenshot → b64 → VLM  │
 │   ├─ WebSocket client ───────────────┼─ ws ───►│  ▲ tool calls            │ screenshots │
@@ -25,15 +25,15 @@ Let an LLM paint **inside Aseprite**. You type a prompt, the AI sees the canvas,
 └──────────────────────────────────────┘         └──────────────────────────────────────────┘
 ```
 
-The plugin executes tool calls; the driver owns the conversation and calls the API (Aseprite's Lua sandbox can't spawn processes or speak HTTP). Transport is WebSocket (live, non-blocking) with an automatic JSON file-queue fallback.
+The plugin executes tool calls; the driver owns the conversation and calls the API (Aseprite's Lua sandbox can't spawn processes or speak HTTP). The driver is a **single compiled ~1.8 MB exe with zero dependencies — no Python, no Node**. Started from the panel through a tiny VBS wrapper so no console window pops up. Transport is WebSocket (live, non-blocking) with an automatic JSON file-queue fallback.
 
 ## Install
 
-Requirements: **Aseprite 1.3+** and **Python 3.8+** (standard library only — no pip).
+Requirements: **Aseprite 1.3+**. The agent binary ships prebuilt — **Python is not required**.
 
-1. Clone or download this repo.
+1. Clone or download this repo (or grab `AIprite-extension-vX.zip` from Releases and unzip it).
 2. Run `install.bat` (copies the extension into `%APPDATA%\Aseprite\extensions\AIprite` and writes a default config).
-3. Point the config at your NVIDIA NIM key — default key file is `D:\key.jsonl` if present; otherwise edit `%APPDATA%\Aseprite\AIrite\config.json`:
+3. Point the config at your NVIDIA NIM key — default key file is `D:\key.jsonl` if present; otherwise edit `%APPDATA%\Aseprite\AIprite\config.json`:
 
 ```json
 { "api_key": "nvapi-...", "model": "z-ai/glm-5.3-flash" }

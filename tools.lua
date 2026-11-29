@@ -26,6 +26,14 @@ local function bool(v, d)
   return v == true or v == "true" or v == 1 or v == "1"
 end
 
+local function require_args(args, names)
+  for _, n in ipairs(names) do
+    if args[n] == nil then
+      error(n .. " is required (got: " .. (type(args[n]) == "nil" and "missing" or tostring(args[n])) .. ")")
+    end
+  end
+end
+
 -- ---------- context helpers -------------------------------------------------
 
 function Tools.color_mode_name(mode)
@@ -278,6 +286,27 @@ tool("new_sprite", "Create a NEW sprite document and make it active. color_mode:
   local w = math.floor(num(args.width, 32))
   local h = math.floor(num(args.height, 32))
   local mode = Tools.parse_mode(args.color_mode) or ColorMode.RGB
+  -- Reuse an existing blank sprite of the same size instead of spawning yet
+  -- another tab (models that misread the canvas used to create one per turn).
+  for _, existing in ipairs(app.sprites) do
+    if existing.width == w and existing.height == h and existing.colorMode == mode then
+      local blank = true
+      for _, layer in ipairs(existing.layers) do
+        if layer.isImage then
+          local cel = layer:cel(1)
+          local img = cel and cel.image
+          if img and not img:isEmpty() then
+            blank = false
+            break
+          end
+        end
+      end
+      if blank then
+        app.activeSprite = existing
+        return "reusing the existing blank " .. w .. "x" .. h .. " sprite (no new tab created)"
+      end
+    end
+  end
   local s = Sprite(w, h, mode)
   app.activeSprite = s
   return "created " .. w .. "x" .. h .. " " .. Tools.color_mode_name(mode)
@@ -562,6 +591,7 @@ tool("draw_line", "Draw a line (Bresenham).", {
   local img = target_image(s, layer, fnum)
   local pv = pixel_value(s, args.color)
   if pv == nil then error("color required") end
+  require_args(args, { "x1", "y1", "x2", "y2" })
   draw_line_pixels(num(args.x1, 0), num(args.y1, 0), num(args.x2, 0), num(args.y2, 0),
     function(x, y) put(img, x, y, pv) end)
   return ("line on '%s' f%d"):format(layer.name, fnum)
@@ -580,6 +610,7 @@ tool("draw_rect", "Draw a rectangle (stroke, or filled with fill=true).", {
   local img = target_image(s, layer, fnum)
   local pv = pixel_value(s, args.color)
   if pv == nil then error("color required") end
+  require_args(args, { "x", "y", "width", "height" })
   local x, y = math.floor(num(args.x, 0)), math.floor(num(args.y, 0))
   local w, h = math.floor(num(args.width, 1)), math.floor(num(args.height, 1))
   if bool(args.fill, false) then
@@ -606,6 +637,7 @@ tool("draw_ellipse", "Draw an ellipse/circle (stroke, or filled with fill=true) 
   local img = target_image(s, layer, fnum)
   local pv = pixel_value(s, args.color)
   if pv == nil then error("color required") end
+  require_args(args, { "x", "y", "width", "height" })
   local x, y = math.floor(num(args.x, 0)), math.floor(num(args.y, 0))
   local w, h = math.floor(num(args.width, 1)), math.floor(num(args.height, 1))
   local mask = {}
@@ -936,17 +968,53 @@ end)
 
 -- ---------- schema export ----------------------------------------------------
 
+-- params the model must always provide (emitted as a real JSON array)
+local REQUIRED_FIELDS = {
+  new_sprite = { "width", "height" },
+  resize_canvas = { "width", "height" },
+  resize_sprite = { "width", "height" },
+  crop = { "x", "y", "width", "height" },
+  set_color_mode = { "mode" },
+  delete_layer = { "layer" },
+  rename_layer = { "layer", "name" },
+  set_layer_properties = { "layer" },
+  reorder_layer = { "layer", "stack_index" },
+  delete_frame = { "frame" },
+  set_frame_duration = { "frame", "seconds" },
+  add_tag = { "from", "to", "name" },
+  delete_tag = { "name" },
+  set_palette = { "colors" },
+  load_palette = { "file" },
+  save_palette = { "file" },
+  set_fg_color = { "color" },
+  set_transparent_index = { "index" },
+  draw_pixels = { "pixels" },
+  draw_line = { "x1", "y1", "x2", "y2", "color" },
+  draw_rect = { "x", "y", "width", "height", "color" },
+  draw_ellipse = { "x", "y", "width", "height", "color" },
+  flood_fill = { "x", "y", "color" },
+  replace_color = { "from", "to" },
+  paste_image = { "file" },
+  open_file = { "file" },
+  save_as = { "file" },
+  save_copy_as = { "file" },
+  export_animation = { "file" },
+  set_grid = { "width", "height" },
+  run_command = { "id" },
+  finish = { "summary" },
+}
+
 function Tools.schema()
   local out = {}
   for _, t in ipairs(Tools.list) do
-    out[#out + 1] = {
-      type = "function",
-      ["function"] = {
-        name = t.name,
-        description = t.desc,
-        parameters = { type = "object", properties = t.params }
-      }
+    local fn = {
+      name = t.name,
+      description = t.desc,
+      parameters = { type = "object", properties = t.params }
     }
+    local req = REQUIRED_FIELDS[t.name]
+    if req then fn.parameters.required = req end
+    out[#out + 1] = { type = "function", ["function"] = fn }
   end
   return out
 end

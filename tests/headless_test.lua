@@ -8,7 +8,7 @@ print("T1: path set")
 local json = require("lib.json")
 local b64 = require("lib.base64")
 local Util = require("lib.util")
-local Executor = require("bridge.executor")
+local Executor = require("executor")
 local Versions = require("versions")
 print("T2: requires done")
 
@@ -69,6 +69,13 @@ local ctx = Executor.make_ctx(session, cfg)
 -- create a fresh sprite to operate on
 local s = Sprite(64, 64, ColorMode.RGB)
 app.activeSprite = s
+-- the test asserts exactly 2 versions; clean stale snapshots from prior runs
+pcall(function()
+  local d = Versions.dir_for(s)
+  if app.fs.isDirectory(d) then
+    for _, f in ipairs(app.fs.listFiles(d)) do os.remove(d .. Util.SEP .. f) end
+  end
+end)
 
 local actions = {
   { tool = "get_canvas_info", args = {} },

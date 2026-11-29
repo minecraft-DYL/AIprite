@@ -10,7 +10,15 @@ local panel = nil
 local panel_timer = nil
 local session_id = nil
 
-local function agent_cmd_path()
+local function agent_launcher_path()
+  local dir = Util.extension_dir() .. Util.SEP .. "agent"
+  -- Rust driver: single exe, no Python needed. The VBS wrapper keeps the
+  -- console window hidden (the exe is a console app so CLI use still works).
+  local vbs = dir .. Util.SEP .. "aiprite-agent-hidden.vbs"
+  if app.fs.isFile(vbs) then return vbs end
+  local exe = dir .. Util.SEP .. "aiprite-agent.exe"
+  if app.fs.isFile(exe) then return exe end
+  -- legacy fallback: Python driver
   return Util.extension_dir() .. Util.SEP .. "AIprite Agent.cmd"
 end
 
@@ -22,7 +30,7 @@ local function new_session_dir()
 end
 
 local function launch_driver()
-  local cmd = agent_cmd_path()
+  local cmd = agent_launcher_path()
   if not app.fs.isFile(cmd) then
     app.alert { title = "AIprite", text = "Driver not found:\n" .. cmd, buttons = "OK" }
     return false
