@@ -15,7 +15,7 @@ if not exist "%APPDATA%\Aseprite\extensions" mkdir "%APPDATA%\Aseprite\extension
 if not exist "%DST%" mkdir "%DST%"
 rem remove files from older layouts
 if exist "%DST%\src" rmdir /s /q "%DST%\src"
-for %%F in ("main.lua" "ui.lua" "tools.lua" "versions.lua" "bridge.lua" "executor.lua" "package.json" "tools_schema.json" "LICENSE") do (
+for %%F in ("main.lua" "ui.lua" "tools.lua" "versions.lua" "bridge.lua" "executor.lua" "package.json" "tools_schema.json" "styles.json" "LICENSE") do (
   copy /y "%SRC%%%~F" "%DST%\%%~F" >nul
 )
 robocopy "%SRC%lib"   "%DST%\lib"   /E /NFL /NDL /NJH /NJS >nul

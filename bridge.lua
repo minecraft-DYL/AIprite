@@ -170,39 +170,71 @@ end
 
 -- ---------------- file-queue transport ---------------------------------------
 
+-- oldest pending (unanswered) command id in a session dir, or nil
+local function pending_command(cmds_dir, res_dir)
+  if not app.fs.isDirectory(cmds_dir) then return nil end
+  local best = nil
+  for _, f in ipairs(app.fs.listFiles(cmds_dir)) do
+    local id = f:match("^cmd_(%d+)%.json$")
+    if id and not app.fs.isFile(res_dir .. Util.SEP .. ("res_%s.json"):format(id)) then
+      if best == nil or tonumber(id) < tonumber(best) then best = id end
+    end
+  end
+  return best
+end
+
+local function execute_command(session_dir, id)
+  local cmds_dir = session_dir .. Util.SEP .. "commands"
+  local res_dir = session_dir .. Util.SEP .. "results"
+  local fp = io.open(cmds_dir .. Util.SEP .. ("cmd_%s.json"):format(id), "rb")
+  if not fp then return end
+  local data = fp:read("*a")
+  fp:close()
+  local msg = json.decode(data)
+  if type(msg) ~= "table" then return end
+  msg.session = session_dir
+  B.session_dir = session_dir
+  local result = Bridge.handle_command(msg)
+  Util.ensure_dir(res_dir)
+  local out = io.open(res_dir .. Util.SEP .. ("res_%s.json"):format(id), "wb")
+  if out then
+    out:write(json.encode(result))
+    out:close()
+  end
+end
+
+-- multi-session: serve pending commands from every known session
+-- (current.json target + everything under bridge/sessions), oldest id first,
+-- so several agent sessions can interleave without starving each other.
 local function poll_queue()
   pcall(function()
     if B.busy then return end
+    local candidates = {}
     local cur = Bridge.read_current_session()
-    if not cur then return end
-    if cur.session ~= B.session_dir or cur.vision ~= B.vision then
-      B.session_dir = cur.session
+    if cur and cur.session and cur.vision ~= nil then
       B.vision = cur.vision ~= false
+      candidates[cur.session] = true
     end
-    local cmds_dir = B.session_dir .. Util.SEP .. "commands"
-    local res_dir = B.session_dir .. Util.SEP .. "results"
-    if not app.fs.isDirectory(cmds_dir) then return end
-    for _, f in ipairs(app.fs.listFiles(cmds_dir)) do
-      local id = f:match("^cmd_(%d+)%.json$")
-      if id and not app.fs.isFile(res_dir .. Util.SEP .. ("res_%s.json"):format(id)) then
-        local fp = io.open(cmds_dir .. Util.SEP .. f, "rb")
-        if fp then
-          local data = fp:read("*a")
-          fp:close()
-          local msg = json.decode(data)
-          if type(msg) == "table" then
-            msg.session = B.session_dir
-            local result = Bridge.handle_command(msg)
-            Util.ensure_dir(res_dir)
-            local out = io.open(res_dir .. Util.SEP .. ("res_%s.json"):format(id), "wb")
-            if out then
-              out:write(json.encode(result))
-              out:close()
-            end
-          end
+    local sessions_root = Bridge.bridge_root() .. Util.SEP .. "sessions"
+    if app.fs.isDirectory(sessions_root) then
+      for _, name in ipairs(app.fs.listFiles(sessions_root)) do
+        local d = sessions_root .. Util.SEP .. name
+        -- skip finished sessions (summary.json present) so stale retries from
+        -- crashed agents don't paint into old conversations
+        if app.fs.isDirectory(d) and not app.fs.isFile(d .. Util.SEP .. "summary.json") then
+          candidates[d] = true
         end
-        break -- one command per tick
       end
+    end
+    local best_dir, best_id = nil, nil
+    for dir in pairs(candidates) do
+      local id = pending_command(dir .. Util.SEP .. "commands", dir .. Util.SEP .. "results")
+      if id and (best_id == nil or tonumber(id) < tonumber(best_id)) then
+        best_dir, best_id = dir, id
+      end
+    end
+    if best_dir then
+      execute_command(best_dir, best_id)
     end
   end)
 end

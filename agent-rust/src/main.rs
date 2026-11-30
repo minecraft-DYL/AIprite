@@ -3,6 +3,10 @@
 // extension through the JSON file bridge (commands/ + results/).
 // Single static binary; no Python required.
 
+// GUI subsystem: no console window pops up when the plugin launches us.
+// Terminal runs still get output via AttachConsole (see main).
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 use serde_json::{json, Map, Value};
 use std::fs;
 use std::io::Read;
@@ -31,6 +35,7 @@ fn ext_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 fn tools_schema_path() -> PathBuf { ext_dir().join("tools_schema.json") }
+fn styles_path() -> PathBuf { ext_dir().join("styles.json") }
 
 fn log(msg: &str) {
     println!("[AIprite] {}", msg);
@@ -70,6 +75,211 @@ fn append_log(session_dir: &Path, entry: &Value) {
 
 fn take_chars(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
+}
+
+// --------------------------------------------------------- web search ------
+
+/// tools the driver executes itself (no Aseprite round-trip)
+fn is_driver_tool(name: &str) -> bool {
+    name == "web_search" || name == "image_search"
+}
+
+/// schema definitions for the driver-side tools, appended to tools_schema.json
+fn driver_tool_defs() -> Vec<Value> {
+    vec![
+        json!({
+            "type": "function",
+            "function": {
+                "name": "web_search",
+                "description": "Search the web (no login needed): facts, palettes, sprite conventions, mod documentation. Returns numbered titles, URLs and snippets.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": { "type": "string", "description": "search keywords" },
+                        "max_results": { "type": "integer", "minimum": 1, "maximum": 8, "description": "default 5" }
+                    },
+                    "required": ["query"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "image_search",
+                "description": "Find reference IMAGES on the web (CC-licensed). Top matches are downloaded and attached to your next message as images, and saved to the session folder. Use before drawing something the user references by name.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": { "type": "string", "description": "what the reference should show" },
+                        "count": { "type": "integer", "minimum": 1, "maximum": 3, "description": "default 2" }
+                    },
+                    "required": ["query"]
+                }
+            }
+        }),
+    ]
+}
+
+fn http_get_text(url: &str) -> Result<String, String> {
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(15))
+        .timeout_read(Duration::from_secs(30))
+        .build();
+    let resp = agent.get(url)
+        .set("User-Agent", "Mozilla/5.0 (AIprite agent)")
+        .call()
+        .map_err(|e| format!("http: {}", e))?;
+    let mut body = String::new();
+    let _ = resp.into_reader().take(4 * 1024 * 1024).read_to_string(&mut body);
+    Ok(body)
+}
+
+fn http_post_form(url: &str, form: &str) -> Result<String, String> {
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(15))
+        .timeout_read(Duration::from_secs(30))
+        .build();
+    let resp = agent.post(url)
+        .set("User-Agent", "Mozilla/5.0 (AIprite agent)")
+        .set("Content-Type", "application/x-www-form-urlencoded")
+        .send_string(form)
+        .map_err(|e| format!("http: {}", e))?;
+    let mut body = String::new();
+    let _ = resp.into_reader().take(4 * 1024 * 1024).read_to_string(&mut body);
+    Ok(body)
+}
+
+fn url_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'%' if i + 2 < bytes.len() => {
+                let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("");
+                if let Ok(v) = u8::from_str_radix(hex, 16) {
+                    out.push(v);
+                    i += 3;
+                    continue;
+                }
+                out.push(b'%');
+                i += 1;
+            }
+            b'+' => { out.push(b' '); i += 1; }
+            c => { out.push(c); i += 1; }
+        }
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+fn strip_tags(s: &str) -> String {
+    let mut out = String::new();
+    let mut depth: u32 = 0;
+    for c in s.chars() {
+        match c {
+            '<' => depth += 1,
+            '>' => depth = depth.saturating_sub(1),
+            c if depth == 0 => out.push(c),
+            _ => {}
+        }
+    }
+    out.replace("&amp;", "&").replace("&quot;", "\"")
+       .replace("&#x27;", "'").replace("&lt;", "<").replace("&gt;", ">")
+       .replace("&nbsp;", " ")
+}
+
+/// Bing web search (reachable without a VPN on CN networks, unlike DDG).
+/// Returns "1. title\n   url" lines.
+fn web_search(query: &str, max_results: usize) -> String {
+    let url = format!("https://www.bing.com/search?q={}", urlencoding_encode(query));
+    let html = match http_get_text(&url) {
+        Ok(h) => h,
+        Err(e) => return format!("ERROR: search failed ({})", e),
+    };
+    let mut out = Vec::new();
+    let mut pos = 0;
+    let marker = "<li class=\"b_algo\"".to_string();
+    while out.len() < max_results {
+        let rel = match html[pos..].find(&marker) { Some(i) => pos + i, None => break };
+        let rest = &html[rel + marker.len()..];
+        // first anchor inside this result block
+        let a = match rest.find("<a ") { Some(i) => i, None => { pos = rel + marker.len(); continue } };
+        let a_rest = &rest[a..];
+        let href = match a_rest.find("href=\"") {
+            Some(i) => {
+                let s = &a_rest[i + 6..];
+                match s.find('"') { Some(j) => s[..j].to_string(), None => { pos = rel + marker.len(); continue } }
+            }
+            None => { pos = rel + marker.len(); continue }
+        };
+        let gt = match a_rest.find(">") { Some(i) => i + 1, None => { pos = rel + marker.len(); continue } };
+        let title_end = match a_rest[gt..].find("</a>") { Some(i) => gt + i, None => { pos = rel + marker.len(); continue } };
+        let title = strip_tags(&a_rest[gt..title_end]);
+        if !title.trim().is_empty() && !href.is_empty() {
+            out.push(format!("{}. {}\n   {}", out.len() + 1, title.trim(), href));
+        }
+        pos = rel + marker.len();
+    }
+    if out.is_empty() {
+        "no results (or the search engine blocked the request)".into()
+    } else {
+        out.join("\n")
+    }
+}
+
+fn urlencoding_encode(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            b' ' => out.push('+'),
+            _ => out.push_str(&format!("%{:02X}", b)),
+        }
+    }
+    out
+}
+
+/// Bing image search: scrape the murl (media URL) list, download the first
+/// `count` images that succeed. Files also land in the session folder.
+fn image_search(query: &str, count: usize, session_dir: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let url = format!("https://www.bing.com/images/search?q={}&form=HDRSC2", urlencoding_encode(query));
+    let html = http_get_text(&url)?;
+    let marker = "&quot;murl&quot;:&quot;";
+    let mut urls: Vec<String> = Vec::new();
+    let mut pos = 0;
+    while urls.len() < count + 3 {
+        if pos >= html.len() { break; }
+        let rel = match html[pos..].find(marker) { Some(i) => i, None => break };
+        let start = pos + rel + marker.len();
+        if start >= html.len() { break; }
+        let end = match html[start..].find("&quot;") { Some(i) => i, None => break };
+        let url_str = match html.get(start..start + end) { Some(s) => s, None => break };
+        let mut u = url_str.replace("\\u0026", "&");
+        if u.starts_with("http") { urls.push(u); }
+        pos = start + end;
+    }
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(15))
+        .timeout_read(Duration::from_secs(30))
+        .build();
+    let mut out = Vec::new();
+    for u in urls {
+        if out.len() >= count { break; }
+        let resp = match agent.get(&u).set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AIprite agent").call() {
+            Ok(r) => r,
+            Err(_) => continue,
+        };
+        let mut data = Vec::new();
+        let _ = resp.into_reader().take(4 * 1024 * 1024).read_to_end(&mut data);
+        if data.len() < 1024 { continue; } // too small = failed/blocked/hotlink stub
+        let n = out.len() + 1;
+        let _ = fs::write(session_dir.join(format!("search_img_{}.png", n)), &data);
+        out.push((format!("search_img_{}.png", n), data));
+    }
+    if out.is_empty() {
+        return Err("no images found (or downloads blocked)".into());
+    }
+    Ok(out)
 }
 
 // --------------------------------------------------------------- config ----
@@ -194,9 +404,9 @@ fn b64_encode(data: &[u8]) -> String {
 
 // ------------------------------------------------------------ prompts ------
 
-const SYSTEM_PROMPT_ZH: &str = "你是 AIprite——在 Aseprite 里画像素画的自主 AI 画师。用户给一段提示词，你通过工具直接操作 Aseprite 完成作品。\n\n工作方式：\n1. 先 get_canvas_info 了解画布；画布不合适就 new_sprite / resize_canvas / set_color_mode 建好舞台。\n2. 用 draw_pixels / draw_line / draw_rect / draw_ellipse / flood_fill 等工具作画。坐标从 (0,0) 左上角开始。颜色用 '#rrggbb' 或 '#rrggbbaa'；indexed 模式也会自动映射到最近调色板色。\n3. 图层：add_layer 分层绘制（线稿/底色/阴影/高光各一层更好管理）；动画用 add_frame + set_frame_duration + add_tag。\n4. 每画一批就调用 save_version 保存一个版本快照（每个世代必须保存一次！），然后看返回的最新截图自查。\n5. 自查循环：对照用户提示词检查——造型对不对？比例协不协调？颜色好不好看？轮廓清不清楚？小问题就继续修；大问题就 clear_layer 或开新图层重画（新世代）。\n6. 达到要求后调用 finish 结束。若因能力限制无法更好，也调用 finish 并说明。\n\n风格要求：像素画讲究明确的轮廓和克制的颜色。善用颜色对比，不要在低分辨率上堆太多细节。\n规则：一次响应可以带多个工具调用（批量执行更高效）；参数必须完整（必填参数一个都不能少）；不要臆测工具返回，一切以工具结果和截图为准。";
+const SYSTEM_PROMPT_ZH: &str = "你是 AIprite——在 Aseprite 里画像素画的自主 AI 画师。用户给一段提示词，你通过工具直接操作 Aseprite 完成作品。\n\n工作方式：\n1. 先 get_canvas_info 了解画布；画布不合适就 new_sprite / resize_canvas / set_color_mode 建好舞台。\n2. 用 draw_pixels / draw_line / draw_rect / draw_ellipse / flood_fill 等工具作画。坐标从 (0,0) 左上角开始。颜色用 '#rrggbb' 或 '#rrggbbaa'；indexed 模式也会自动映射到最近调色板色。\n3. 图层：add_layer 分层绘制（线稿/底色/阴影/高光各一层更好管理）；动画用 add_frame + set_frame_duration + add_tag。\n4. 每画一批就调用 save_version 保存一个版本快照（每个世代必须保存一次！），然后看返回的最新截图自查。\n5. 自查循环：对照用户提示词检查——造型对不对？比例协不协调？颜色好不好看？轮廓清不清楚？小问题就继续修；大问题就 clear_layer 或开新图层重画（新世代）。\n6. 达到要求后调用 finish 结束。若因能力限制无法更好，也调用 finish 并说明。\n\n联网：需要参考资料（配色、材质规范、某 Mod 的美术风格、游戏素材惯例）时用 web_search 搜索；用户提到具体物件/风格而你没把握时，用 image_search 搜参考图（会下载给你看）。搜索只作参考，最终像素要自己画。\n\n风格要求：像素画讲究明确的轮廓和克制的颜色。善用颜色对比，不要在低分辨率上堆太多细节。\n规则：一次响应可以带多个工具调用（批量执行更高效）；参数必须完整（必填参数一个都不能少）；不要臆测工具返回，一切以工具结果和截图为准。";
 
-const SYSTEM_PROMPT_EN: &str = "You are AIprite, an autonomous pixel-art painter working INSIDE Aseprite. The user gives a prompt; you operate Aseprite directly through tools.\n\nHow to work:\n1. Start with get_canvas_info; if the canvas is not suitable, build the stage with new_sprite / resize_canvas / set_color_mode.\n2. Paint with draw_pixels / draw_line / draw_rect / draw_ellipse / flood_fill. Origin (0,0) is top-left. Colors are '#rrggbb' or '#rrggbbaa'; in indexed mode hex colors map to the nearest palette entry automatically.\n3. Layers: use add_layer to separate sketch / flats / shading / highlights; for animation use add_frame + set_frame_duration + add_tag.\n4. Call save_version once per generation (mandatory), then LOOK at the latest screenshot and self-critique.\n5. Critique loop: check against the prompt - shape correct? proportions? colors? clear silhouette? Small issues: keep fixing. Big issues: clear_layer or start a fresh layer (new generation).\n6. When satisfied (or stuck), call finish.\n\nStyle: pixel art needs clean silhouettes and restrained palettes. Don't cram detail into low resolutions.\nRules: batch multiple tool calls per response; keep arguments complete (never omit required fields); never assume tool results - trust only tool output and screenshots.";
+const SYSTEM_PROMPT_EN: &str = "You are AIprite, an autonomous pixel-art painter working INSIDE Aseprite. The user gives a prompt; you operate Aseprite directly through tools.\n\nHow to work:\n1. Start with get_canvas_info; if the canvas is not suitable, build the stage with new_sprite / resize_canvas / set_color_mode.\n2. Paint with draw_pixels / draw_line / draw_rect / draw_ellipse / flood_fill. Origin (0,0) is top-left. Colors are '#rrggbb' or '#rrggbbaa'; in indexed mode hex colors map to the nearest palette entry automatically.\n3. Layers: use add_layer to separate sketch / flats / shading / highlights; for animation use add_frame + set_frame_duration + add_tag.\n4. Call save_version once per generation (mandatory), then LOOK at the latest screenshot and self-critique.\n5. Critique loop: check against the prompt - shape correct? proportions? colors? clear silhouette? Small issues: keep fixing. Big issues: clear_layer or start a fresh layer (new generation).\n6. When satisfied (or stuck), call finish.\n\nWeb: when you need reference material (palettes, material conventions, a mod's art style, game-asset practices) use web_search; when the user names a specific object/style you are unsure about, use image_search (reference images are downloaded and shown to you). Search is reference only - draw the final pixels yourself.\n\nStyle: pixel art needs clean silhouettes and restrained palettes. Don't cram detail into low resolutions.\nRules: batch multiple tool calls per response; keep arguments complete (never omit required fields); never assume tool results - trust only tool output and screenshots.";
 
 const REVIEW_PROMPT_ZH: &str = "请审查当前画布上的作品（见截图和画布信息）。列出：1) 与提示词不符之处；2) 造型/比例/颜色问题；3) 3-5 条具体的改进建议（给出坐标/颜色）。不要修改任何东西。";
 const REVIEW_PROMPT_EN: &str = "Review the artwork on the canvas (see screenshot and canvas info). List: 1) mismatches vs the prompt; 2) shape/proportion/color issues; 3) 3-5 concrete improvement suggestions (with coordinates/colors). Do NOT modify anything.";
@@ -489,7 +699,20 @@ fn trim_history(messages: &mut Vec<Value>, keep: usize) {
     let head: Vec<Value> = messages.drain(..2).collect();
     let cut_from = messages.len().saturating_sub(keep);
     messages.drain(..cut_from);
-    for m in messages.iter_mut() {
+    // placeholder every screenshot EXCEPT the newest one - the model must see
+    // the latest canvas, only older ones are dead weight
+    let mut newest_image: Option<(usize, usize)> = None;
+    for (mi, m) in messages.iter().enumerate() {
+        if let Some(arr) = m.get("content").and_then(|c| c.as_array()) {
+            for (pi, part) in arr.iter().enumerate() {
+                if part.get("type").and_then(|t| t.as_str()) == Some("image_url") {
+                    newest_image = Some((mi, pi));
+                }
+            }
+        }
+    }
+    for (mi, m) in messages.iter_mut().enumerate() {
+        if Some(mi) == newest_image.map(|(a, _)| a) { continue; }
         if let Some(arr) = m.get_mut("content").and_then(|c| c.as_array_mut()) {
             for part in arr.iter_mut() {
                 if part.get("type").and_then(|t| t.as_str()) == Some("image_url") {
@@ -560,10 +783,16 @@ fn run_session(session_dir: &Path, cfg: &Value) {
         json!({ "role": "user", "content": user_parts }),
     ];
 
-    let tools_all = fs::read_to_string(tools_schema_path())
+    // load the plugin tool schema, then append the driver-side search tools
+    let mut tools_all = fs::read_to_string(tools_schema_path())
         .ok()
         .and_then(|t| serde_json::from_str::<Value>(&t).ok());
-    let mut tools: Option<Value> = tools_all.clone();
+    if let Some(ref mut tv) = tools_all {
+        if tv.is_array() {
+            let list = tv.as_array_mut().unwrap();
+            for def in driver_tool_defs() { list.push(def); }
+        }
+    }    let mut tools: Option<Value> = tools_all.clone();
     if mode == "review" {
         tools = tools.map(|t| {
             let filtered: Vec<Value> = t.as_array().cloned().unwrap_or_default().into_iter().filter(|tool| {
@@ -575,6 +804,34 @@ fn run_session(session_dir: &Path, cfg: &Value) {
     }
     if tools.is_none() {
         log("tools schema missing - agent runs WITHOUT tools!");
+    }
+
+    // style preset: request.style wins, then config.style, then none
+    let style_id = request.get("style").and_then(|s| s.as_str())
+        .or_else(|| cfg.get("style").and_then(|s| s.as_str()))
+        .unwrap_or("").to_string();
+    if !style_id.is_empty() && style_id != "default" {
+        if let Ok(text) = fs::read_to_string(styles_path()) {
+            if let Ok(doc) = serde_json::from_str::<Value>(&text) {
+                if let Some(presets) = doc["presets"].as_array() {
+                    for p in presets {
+                        if p["id"].as_str() == Some(style_id.as_str()) {
+                            let name = p["name"].as_str().unwrap_or(&style_id).to_string();
+                            let guide = p["prompt"].as_str().unwrap_or("").to_string();
+                            log(&format!("style preset: {} ({})", name, style_id));
+                            append_log(session_dir, &json!({ "t": "style", "id": style_id, "name": name }));
+                            if !guide.trim().is_empty() {
+                                system.push_str(&format!(
+                                    "\n\nSTYLE PRESET - {} (follow it for every generation):\n{}",
+                                    name, guide
+                                ));
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+        }
     }
 
     let mut summary = json!({ "ok": false, "iterations": 0, "versions": 0, "mode": mode });
@@ -645,6 +902,13 @@ fn run_session(session_dir: &Path, cfg: &Value) {
         };
 
         let tool_calls = msg.get("tool_calls").and_then(|t| t.as_array()).cloned().unwrap_or_default();
+        // log the model's thinking (reasoning_content) before it gets stripped
+        {
+            let reasoning = msg.get("reasoning_content").and_then(|r| r.as_str()).unwrap_or("");
+            if !reasoning.trim().is_empty() {
+                append_log(session_dir, &json!({ "t": "think", "text": take_chars(reasoning.trim(), 800) }));
+            }
+        }
         let mut assistant = json!({ "role": "assistant", "content": msg.get("content").cloned().unwrap_or(Value::Null) });
         if !tool_calls.is_empty() {
             let mut tc_arr = Vec::new();
@@ -719,11 +983,74 @@ fn run_session(session_dir: &Path, cfg: &Value) {
             look_streak = 0;
         }
 
+        // split driver-side tools (no Aseprite needed) from plugin actions
+        let mut plugin_actions: Vec<Value> = Vec::new();
+        let mut driver_results: std::collections::BTreeMap<usize, String> = std::collections::BTreeMap::new();
+        let mut image_hits: Vec<(String, Vec<u8>)> = Vec::new();
+        for (i, a) in actions.iter().enumerate() {
+            match a["tool"].as_str() {
+                Some("web_search") => {
+                    let q = a["args"]["query"].as_str().unwrap_or("").trim().to_string();
+                    let n = a["args"]["max_results"].as_u64().unwrap_or(5).min(8) as usize;
+                    if q.is_empty() {
+                        driver_results.insert(i, "ERROR: query is required".into());
+                    } else {
+                        log(&format!("web_search: {}", q));
+                        let r = web_search(&q, n);
+                        append_log(session_dir, &json!({ "t": "search", "kind": "web", "query": take_chars(&q, 120), "result": take_chars(&r, 600) }));
+                        driver_results.insert(i, r);
+                    }
+                }
+                Some("image_search") => {
+                    let q = a["args"]["query"].as_str().unwrap_or("").trim().to_string();
+                    let n = a["args"]["count"].as_u64().unwrap_or(2).min(3) as usize;
+                    if q.is_empty() {
+                        driver_results.insert(i, "ERROR: query is required".into());
+                    } else {
+                        log(&format!("image_search: {}", q));
+                        match image_search(&q, n, session_dir) {
+                            Ok(hits) => {
+                                driver_results.insert(i, format!(
+                                    "downloaded {} reference image(s) for \"{}\" - they are attached in the next message and saved as search_img_*.png in the session folder",
+                                    hits.len(), q
+                                ));
+                                image_hits = hits;
+                            }
+                            Err(e) => {
+                                driver_results.insert(i, format!("ERROR: {}", e));
+                            }
+                        }
+                    }
+                }
+                _ => plugin_actions.push(a.clone()),
+            }
+        }
+
         write_state(session_dir, json!({ "phase": "executing", "iteration": it, "actions": actions.len() }));
         log(&format!("executing {} action(s)", actions.len()));
-        let result = bridge.command(&Value::Array(actions.clone()), cmd_timeout);
+        let plugin_results = if plugin_actions.is_empty() {
+            (json!({}), vec![])
+        } else {
+            let result = bridge.command(&Value::Array(plugin_actions.clone()), cmd_timeout);
+            let results = result.get("results").and_then(|r| r.as_array()).cloned()
+                .unwrap_or_else(|| vec![json!("ERROR: no results")]);
+            (result, results)
+        };
+        let bridge_result = plugin_results.0;
+        let plugin_res_arr = plugin_results.1;
 
-        let results = result.get("results").and_then(|r| r.as_array()).cloned().unwrap_or_else(|| vec![json!("ERROR: no results")]);
+        // merge driver + plugin results back into tool-call order
+        let mut pi = 0usize;
+        let results: Vec<Value> = actions.iter().enumerate().map(|(i, _)| {
+            if let Some(r) = driver_results.get(&i) {
+                json!(r.clone())
+            } else {
+                let r = plugin_res_arr.get(pi).cloned().unwrap_or_else(|| json!("ERROR: missing result"));
+                pi += 1;
+                r
+            }
+        }).collect();
+        let _ = pi;
 
         // conversation log: tool -> short result pairs
         {
@@ -757,8 +1084,8 @@ fn run_session(session_dir: &Path, cfg: &Value) {
             ]}));
         }
 
-        let finish = result.get("finish").cloned().filter(|f| !f.is_null());
-        let reported_version = result.get("version").and_then(|v| v.as_i64());
+        let finish = bridge_result.get("finish").cloned().filter(|f| !f.is_null());
+        let reported_version = bridge_result.get("version").and_then(|v| v.as_i64());
         summary["versions"] = json!(count_versions_bump(summary["versions"].as_i64().unwrap_or(0), reported_version));
         if reported_version.map(|v| v > 0).unwrap_or(false) { version_saved = true; }
 
@@ -768,6 +1095,20 @@ fn run_session(session_dir: &Path, cfg: &Value) {
             let s: String = f.get("summary").and_then(|x| x.as_str()).unwrap_or("").chars().take(200).collect();
             log(&format!("agent finished: {}", s));
             break;
+        }
+
+        // attach downloaded reference images from image_search as vision input
+        if !image_hits.is_empty() {
+            let mut parts = vec![json!({ "type": "text", "text": format!(
+                "Reference image(s) from your image_search ({} total, saved as search_img_*.png). Use them as style/shape reference, do not copy them 1:1.",
+                image_hits.len()
+            ) })];
+            for (name, data) in &image_hits {
+                parts.push(json!({ "type": "text", "text": format!("--- {} ---", name) }));
+                parts.push(json!({ "type": "image_url", "image_url": { "url": format!("data:image/png;base64,{}", b64_encode(data)) } }));
+            }
+            messages.push(json!({ "role": "user", "content": parts }));
+            image_hits.clear();
         }
 
         if vision {
@@ -841,7 +1182,22 @@ fn print_status() -> i32 {
 
 static STOPPED: AtomicBool = AtomicBool::new(false);
 
+#[cfg(windows)]
+fn attach_parent_console() {
+    // When run from a terminal, reconnect stdout/stderr to that console so
+    // --status / --websearch etc. still print. When launched by the plugin
+    // (no console), this fails silently - which is exactly what we want.
+    use windows_sys::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
+    unsafe {
+        AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+}
+
+#[cfg(not(windows))]
+fn attach_parent_console() {}
+
 fn main() -> std::process::ExitCode {
+    attach_parent_console();
     let args: Vec<String> = std::env::args().collect();
     // keep the log small: rotate once it passes 2 MB
     if let Ok(meta) = fs::metadata(data_dir().join("agent.log")) {
@@ -854,8 +1210,47 @@ fn main() -> std::process::ExitCode {
         return std::process::ExitCode::SUCCESS;
     }
     let cfg = load_config();
+    // standalone search testing (no Aseprite needed). GUI subsystem means
+    // stdout is usually not attached, so results also land in cli_out.txt.
+    let cli_out = data_dir().join("cli_out.txt");
+    let mut cli = |s: &str| {
+        use std::io::Write;
+        println!("{}", s);
+        if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&cli_out) {
+            let _ = writeln!(f, "{}", s);
+        }
+    };
+    if let Some(idx) = args.iter().position(|a| a == "--websearch") {
+        let _ = fs::remove_file(&cli_out);
+        let q = args.get(idx + 1).cloned().unwrap_or_default();
+        cli(&web_search(&q, 5));
+        return std::process::ExitCode::SUCCESS;
+    }
+    if let Some(idx) = args.iter().position(|a| a == "--imagesearch") {
+        let _ = fs::remove_file(&cli_out);
+        let q = args.get(idx + 1).cloned().unwrap_or_default();
+        let dir = std::env::temp_dir().join("aiprite-imgsearch-test");
+        let _ = fs::create_dir_all(&dir);
+        match image_search(&q, 2, &dir) {
+            Ok(hits) => {
+                for (name, data) in &hits {
+                    cli(&format!("{}: {} bytes", name, data.len()));
+                }
+                cli(&format!("saved to {}", dir.display()));
+            }
+            Err(e) => cli(&format!("ERROR: {}", e)),
+        }
+        return std::process::ExitCode::SUCCESS;
+    }
     if args.iter().any(|a| a == "--status") {
-        return std::process::ExitCode::from(print_status() as u8);
+        let _ = fs::remove_file(&cli_out);
+        let cfg2 = load_config();
+        let key = resolve_key(&cfg2);
+        cli(&format!("config: {}", config_path().display()));
+        cli(&format!("model: {}", cfg_str(&cfg2, "model")));
+        cli(&format!("key: {}", if key.len() > 10 { format!("{}...", &key[..10]) } else if key.is_empty() { "NOT FOUND".into() } else { key.clone() }));
+        cli(&format!("tools schema: {}", if tools_schema_path().exists() { "found" } else { "MISSING" }));
+        return std::process::ExitCode::SUCCESS;
     }
     let session: Option<PathBuf> = (|| {
         let idx = args.iter().position(|a| a == "--session")?;

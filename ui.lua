@@ -37,7 +37,7 @@ local STR = {
   versions        = { zh = "版本管理", en = "Versions" },
   settings        = { zh = "设置", en = "Settings" },
   newsprite       = { zh = "新建 64×64", en = "New 64x64" },
-  log_open        = { zh = "日志对话", en = "Log & Chat" },
+  log_open        = { zh = "会话", en = "Sessions" },
   info_default    = { zh = "NVIDIA NIM - z-ai/glm-5.3-flash（免费）", en = "NVIDIA NIM - z-ai/glm-5.3-flash (free)" },
   need_prompt     = { zh = "请先输入提示词。", en = "Enter a prompt first." },
   driver_missing  = { zh = "找不到驱动：", en = "Driver not found:" },
@@ -63,13 +63,17 @@ local STR = {
   v_delete        = { zh = "删除", en = "Delete" },
   v_refresh       = { zh = "刷新", en = "Refresh" },
   v_deleted       = { zh = "v%02d 已删除。", en = "v%02d deleted." },
-  -- log & chat
-  ldlg_title      = { zh = "AIprite 日志与对话", en = "AIprite Log & Chat" },
+  -- sessions
+  sess_title      = { zh = "AIprite 会话", en = "AIprite Sessions" },
+  sess_new        = { zh = "＋ 新建对话", en = "+ New chat" },
+  sess_prompt_prefix = { zh = "提示词：", en = "Prompt: " },
+  sess_finished   = { zh = "该会话已结束——选一个绘画中的会话，或在主面板点「开始作画」新开一个。", en = "That session has ended - pick a running one, or start a new chat with Run Agent." },
   log_send        = { zh = "发送", en = "Send" },
   log_say         = { zh = "对 AI 说（下一轮生效）", en = "Say something to the AI (applies next turn)" },
   log_live        = { zh = "实时日志（最新在最后）：", en = "live log (newest last):" },
   log_no_session  = { zh = "没有正在运行的会话。先点「开始作画」。", en = "No running session. Click Run Agent first." },
   log_empty       = { zh = "（还没有日志——AI 开口后这里会显示它的原话和工具调用）", en = "(no log yet - the AI's words and tool calls appear here)" },
+  sess_none_yet   = { zh = "（还没有会话）", en = "(no sessions yet)" },
   -- settings
   sdlg_title      = { zh = "AIprite 设置", en = "AIprite Settings" },
   s_model         = { zh = "模型：", en = "Model:" },
@@ -141,6 +145,8 @@ end
 -- ---------------- main panel --------------------------------------------------
 
 local attachments = {}
+local style_names = {}
+local style_ids = {}
 
 local function attachments_label()
   if #attachments == 0 then return t("attach_none") end
@@ -160,6 +166,15 @@ local function run_agent(mode)
   end
   local cfg = Util.load_config()
   cfg.vision = d.vision
+  -- remember the picked style preset (id -> config.style)
+  if d.style and style_ids and #style_ids > 0 then
+    for i, name in ipairs(style_names) do
+      if name == d.style then
+        cfg.style = style_ids[i]
+        break
+      end
+    end
+  end
   Util.save_config(cfg)
 
   local dir, id = new_session_dir()
@@ -167,6 +182,7 @@ local function run_agent(mode)
   local request = {
     mode = mode or "run",
     prompt = prompt,
+    style = cfg.style or "default",
     language = cfg.language or "zh",
     vision = d.vision,
     created = os.date("%Y-%m-%d %H:%M:%S"),
@@ -232,6 +248,24 @@ function UI.show_panel()
 
   panel:label { id = "status", text = t("bridge_starting"), focus = false }
   panel:separator { text = t("sec_prompt") }
+  -- style preset picker (styles.json in the extension root)
+  style_names = {}
+  style_ids = {}
+  local style_default = 1
+  local ok_doc, doc = pcall(function()
+    local raw = read_file(HERE .. Util.SEP .. "styles.json")
+    return raw and json.decode(raw) or nil
+  end)
+  if ok_doc and type(doc) == "table" and type(doc.presets) == "table" then
+    for i, p in ipairs(doc.presets) do
+      style_names[#style_names + 1] = p.name or p.id
+      style_ids[#style_ids + 1] = p.id
+      if p.id == (cfg.style or "default") then style_default = i end
+    end
+  end
+  if #style_names > 0 then
+    panel:combobox { id = "style", option = style_names[style_default], options = style_names }
+  end
   panel:entry { id = "prompt", text = "", focus = true }
   panel:file { id = "attachfile", title = t("attach_title"), open = true }
   panel:button { id = "addattach", text = t("attach_add"), onclick = function()
@@ -255,7 +289,7 @@ function UI.show_panel()
 
   panel:separator { text = t("sec_more") }
   panel:button { id = "versions", text = t("versions"), onclick = function() UI.show_versions() end }
-  panel:button { id = "logchat", text = t("log_open"), onclick = function() UI.show_log() end }
+  panel:button { id = "logchat", text = t("log_open"), onclick = function() UI.show_sessions() end }
   panel:button { id = "settings", text = t("settings"), onclick = function() UI.show_settings() end }
   panel:button { id = "newsprite", text = t("newsprite"), onclick = function()
     local s = Sprite(64, 64, ColorMode.RGB)
@@ -420,60 +454,244 @@ function UI.show_settings()
   dlg:show()
 end
 
--- ---------------- log & chat -----------------------------------------------------
+-- ---------------- sessions (chat-style manager) ---------------------------------
 
-local ldlg = nil
-local ldlg_timer = nil
-local LOG_LINES = 9
+local sdlg = nil
+local sdlg_timer = nil
+local sessions_list = {}    -- scanned session infos, newest first
+local sessions_sel_dir = nil
+local LOG_LINES = 22        -- rendered console lines (wrapped)
+local LOG_WIDTH = 46        -- display columns per line (CJK counts 2)
 
-function UI.show_log()
-  refresh_lang()
-  if ldlg then
-    if ldlg_timer then ldlg_timer:stop(); ldlg_timer = nil end
-    ldlg:close()
-    ldlg = nil
+-- wrap text into display-width chunks; CJK chars count as 2 columns
+local function wrap_log_text(text, width)
+  local out = {}
+  local line = ""
+  local w = 0
+  local ok = pcall(function()
+    for _, code in utf8.codes(text) do
+      local ch = utf8.char(code)
+      if ch == "\n" then
+        out[#out + 1] = line
+        line = ""
+        w = 0
+      else
+        line = line .. ch
+        w = w + (#ch > 1 and 2 or 1)
+        if w >= width then
+          out[#out + 1] = line
+          line = ""
+          w = 0
+        end
+      end
+    end
+  end)
+  if not ok then
+    -- non-utf8 fallback: byte chunks
+    for i = 1, #text, width do out[#out + 1] = text:sub(i, i + width - 1) end
+    return out
   end
-  ldlg = Dialog {
-    title = t("ldlg_title"),
+  if #line > 0 or #out == 0 then out[#out + 1] = line end
+  return out
+end
+
+-- turn one log.jsonl entry into prefixed text (nil = skip)
+local function log_entry_text(v)
+  if v.t == "think" then
+    return "[思考] " .. (v.text or "")
+  elseif v.t == "ai" then
+    local txt = "[AI] " .. (v.text or "")
+    if v.tools and #v.tools > 0 then
+      txt = txt .. "（工具: " .. table.concat(v.tools, ", ") .. "）"
+    end
+    return txt
+  elseif v.t == "run" then
+    local parts = {}
+    if v.calls then
+      for _, c in ipairs(v.calls) do
+        parts[#parts + 1] = tostring(c.tool) .. " → " .. tostring(c.result or "")
+      end
+    end
+    return "[工具] " .. table.concat(parts, " | ")
+  elseif v.t == "user" then
+    return "[你] " .. (v.text or "")
+  elseif v.t == "search" then
+    return "[搜索] " .. (v.kind or "?") .. ": " .. (v.query or "") .. " → " .. Util.truncate(v.result or "", 120)
+  elseif v.t == "style" then
+    return "[风格] 已加载预设: " .. (v.name or v.id or "?")
+  end
+  return nil
+end
+
+-- open (or refresh) the sessions dialog for the given list + selection
+
+-- one session dir -> {dir, name, label, status, prompt, running}
+local function session_info(dir)
+  local name = app.fs.fileName(dir)
+  local state = nil
+  local summ = nil
+  local req = nil
+  do
+    local a = read_file(dir .. Util.SEP .. "state.json")
+    if a then local ok, v = pcall(json.decode, a); if ok then state = v end end
+    local b = read_file(dir .. Util.SEP .. "summary.json")
+    if b then local ok, v = pcall(json.decode, b); if ok then summ = v end end
+    local c = read_file(dir .. Util.SEP .. "request.json")
+    if c then local ok, v = pcall(json.decode, c); if ok then req = v end end
+  end
+  local status, running = nil, false
+  if type(summ) == "table" and summ.stop_reason then
+    local sr = summ.stop_reason
+    if sr == "finish" then status = "√ 完成"
+    elseif sr == "stopped_by_user" or sr == "ctrl_c" then status = "■ 已停止"
+    elseif sr == "api_error" then status = "✗ 失败"
+    else status = "已结束" end
+  elseif type(state) == "table" and state.phase then
+    if state.phase == "done" then
+      status = "已完成"
+    else
+      status = "● " .. (phase_text(state) or tostring(state.phase))
+      running = true
+    end
+  else
+    status = "○ 未启动"
+    running = true  -- request written, agent starting up
+  end
+  local prompt = (type(req) == "table" and type(req.prompt) == "string") and req.prompt or ""
+  local shown_name = name
+  if #name == 15 and name:match("^%d%d%d%d%d%d%d%d%-%d%d%d%d%d%d$") then
+    shown_name = name:sub(5, 6) .. "-" .. name:sub(7, 8) .. " " .. name:sub(10, 11) .. ":" .. name:sub(12, 13)
+  end
+  local label = string.format("%s │ %s │ %s", shown_name, status, Util.truncate((prompt:gsub("[\r\n]+", " ")), 30))
+  return { dir = dir, name = name, label = label, status = status, prompt = prompt, running = running }
+end
+
+-- all known sessions, newest first
+local function scan_sessions()
+  local dirs = {}
+  local cur = Bridge.read_current_session()
+  if cur and cur.session and app.fs.isDirectory(cur.session) then
+    dirs[#dirs + 1] = cur.session
+  end
+  local root = Bridge.bridge_root() .. Util.SEP .. "sessions"
+  if app.fs.isDirectory(root) then
+    for _, name in ipairs(app.fs.listFiles(root)) do
+      local d = root .. Util.SEP .. name
+      if app.fs.isDirectory(d) then dirs[#dirs + 1] = d end
+    end
+  end
+  table.sort(dirs, function(a, b) return a > b end)
+  local seen, list = {}, {}
+  for _, d in ipairs(dirs) do
+    if not seen[d] then
+      seen[d] = true
+      list[#list + 1] = session_info(d)
+    end
+  end
+  return list
+end
+local function open_sessions_dialog(sel_dir)
+  if sdlg then
+    if sdlg_timer then sdlg_timer:stop(); sdlg_timer = nil end
+    sdlg:close()
+    sdlg = nil
+  end
+  sdlg = Dialog {
+    title = t("sess_title"),
     onclose = function()
-      if ldlg_timer then ldlg_timer:stop(); ldlg_timer = nil end
-      ldlg = nil
+      if sdlg_timer then sdlg_timer:stop(); sdlg_timer = nil end
+      sdlg = nil
     end
   }
 
-  ldlg:label { id = "loghint", text = t("log_empty") }
-  for i = 1, LOG_LINES do
-    ldlg:label { id = "logline" .. i, text = "" }
+  -- session picker + new chat (combobox needs >=1 option; guard it)
+  local options = {}
+  for i, s in ipairs(sessions_list) do options[i] = s.label end
+  if #options == 0 then
+    options[1] = t("sess_none_yet")
   end
-  ldlg:separator { text = t("log_say") }
-  ldlg:entry { id = "chat", text = "", focus = true }
-  ldlg:button { id = "send", text = t("log_send"), onclick = function()
-    local d = ldlg.data
-    local txt = (d.chat or ""):gsub("^%s+", ""):gsub("%s+$", "")
-    if #txt == 0 then return end
-    local cur = Bridge.read_current_session()
-    local dir = cur and cur.session
-    if not dir then
-      app.alert { title = "AIprite", text = t("log_no_session"), buttons = "OK" }
+  local sel_label = nil
+  for _, s in ipairs(sessions_list) do
+    if s.dir == sel_dir then sel_label = s.label break end
+  end
+  sdlg:combobox {
+    id = "sess",
+    option = sel_label or options[1],
+    options = options,
+    onchange = function()
+      local d = sdlg and sdlg.data or nil
+      local picked = d and d.sess or nil
+      for _, s in ipairs(sessions_list) do
+        if s.label == picked then sessions_sel_dir = s.dir break end
+      end
+    end
+  }
+  sdlg:button { id = "newchat", text = t("sess_new"), onclick = function()
+    if panel then panel:modify { id = "prompt", text = "" } end
+    sessions_sel_dir = nil
+    if sdlg then sdlg:close() end
+  end }
+  if sdlg.newrow then sdlg:newrow() end
+  sdlg:label { id = "sessstatus", text = "" }
+  if sdlg.newrow then sdlg:newrow() end
+  sdlg:label { id = "sessprompt", text = "" }
+  if sdlg.newrow then sdlg:newrow() end
+
+  sdlg:label { id = "loghint", text = t("log_empty") }
+  if sdlg.newrow then sdlg:newrow() end
+  for i = 1, LOG_LINES do
+    sdlg:label { id = "logline" .. i, text = "" }
+    if sdlg.newrow then sdlg:newrow() end  -- Aseprite flows widgets horizontally without this
+  end
+  sdlg:label { id = "logwidth", text = string.rep("—", 48) }
+  if sdlg.newrow then sdlg:newrow() end
+
+  sdlg:separator { text = t("log_say") }
+  sdlg:entry { id = "chat", text = "", focus = true }
+  sdlg:button { id = "send", text = t("log_send"), onclick = function()
+    local d = sdlg and sdlg.data or nil
+    local txt = ((d and d.chat) or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if #txt == 0 or not sessions_sel_dir then return end
+    if app.fs.isFile(sessions_sel_dir .. Util.SEP .. "summary.json") then
+      app.alert { title = "AIprite", text = t("sess_finished"), buttons = "OK" }
       return
     end
-    local f = io.open(dir .. Util.SEP .. "inbox.jsonl", "a")
+    local f = io.open(sessions_sel_dir .. Util.SEP .. "inbox.jsonl", "a")
     if f then
       f:write(json.encode({ t = "user", text = txt }) .. "\n")
       f:close()
     end
-    ldlg:modify { id = "chat", text = "" }
+    sdlg:modify { id = "chat", text = "" }
   end }
+  if sdlg.newrow then sdlg:newrow() end
 
-  ldlg:show { wait = false }
+  sdlg:show { wait = false }
 
-  ldlg_timer = Timer {
+  sdlg_timer = Timer {
     interval = 0.5,
     ontick = function()
       pcall(function()
-        if not ldlg then return end
-        local cur = Bridge.read_current_session()
-        local dir = cur and cur.session
+        if not sdlg then return end
+        -- follow the combobox selection even if onchange missed
+        local d = sdlg.data
+        local picked = d and d.sess or nil
+        for _, s in ipairs(sessions_list) do
+          if s.label == picked then sessions_sel_dir = s.dir break end
+        end
+        local dir = sessions_sel_dir
+        -- status + prompt of the selected session
+        local status = ""
+        local ptit = ""
+        for _, s in ipairs(sessions_list) do
+          if s.dir == dir then
+            status = s.status
+            ptit = t("sess_prompt_prefix") .. s.prompt
+            break
+          end
+        end
+        sdlg:modify { id = "sessstatus", text = status }
+        sdlg:modify { id = "sessprompt", text = Util.truncate(ptit, 60) }
+        -- log view
         local lines = {}
         if dir then
           local raw = read_file(dir .. Util.SEP .. "log.jsonl")
@@ -482,54 +700,50 @@ function UI.show_log()
           end
         end
         if #lines == 0 then
-          ldlg:modify { id = "loghint", text = t("log_empty") }
+          sdlg:modify { id = "loghint", text = t("log_empty") }
         else
-          ldlg:modify { id = "loghint", text = t("log_live") }
+          sdlg:modify { id = "loghint", text = t("log_live") }
         end
-        -- render the last LOG_LINES entries, oldest first (newest at bottom)
-        local shown = {}
-        local start = math.max(1, #lines - LOG_LINES + 1)
-        for i = start, #lines do
+        local console = {}
+        for i = 1, #lines do
           local ok, v = pcall(json.decode, lines[i])
           if ok and type(v) == "table" then
-            local prefix, txt
-            if v.t == "ai" then
-              prefix = "[AI] "
-              txt = v.text or ""
-              if v.tools and #v.tools > 0 then
-                txt = txt .. "（工具: " .. table.concat(v.tools, ", ") .. "）"
+            local txt = log_entry_text(v)
+            if txt then
+              for _, w in ipairs(wrap_log_text(txt, LOG_WIDTH)) do
+                console[#console + 1] = w
               end
-            elseif v.t == "run" then
-              prefix = "[工具] "
-              local parts = {}
-              if v.calls then
-                for _, c in ipairs(v.calls) do
-                  parts[#parts + 1] = tostring(c.tool) .. " → " .. tostring(c.result or "")
-                end
-              end
-              txt = table.concat(parts, " | ")
-            elseif v.t == "user" then
-              prefix = "[你] "
-              txt = v.text or ""
-            else
-              prefix = ""
-              txt = lines[i]
+              console[#console + 1] = ""
             end
-            shown[#shown + 1] = { prefix = prefix, text = Util.truncate(txt, 110) }
           end
         end
+        local start = math.max(1, #console - LOG_LINES + 1)
         for i = 1, LOG_LINES do
-          local item = shown[i]
-          local text = ""
-          if item then text = item.prefix .. item.text end
-          ldlg:modify { id = "logline" .. i, text = text }
+          sdlg:modify { id = "logline" .. i, text = console[start + i - 1] or "" }
         end
       end)
     end
   }
-  ldlg_timer:start()
+  sdlg_timer:start()
 end
 
+function UI.show_sessions()
+  refresh_lang()
+  local ok, err = pcall(function()
+    sessions_list = scan_sessions()
+    -- default selection: newest running session, else newest of all
+    local sel = nil
+    for _, s in ipairs(sessions_list) do
+      if s.running then sel = s.dir break end
+    end
+    sel = sel or (sessions_list[1] and sessions_list[1].dir) or nil
+    sessions_sel_dir = sel
+    open_sessions_dialog(sel)
+  end)
+  if not ok then
+    app.alert { title = "AIprite", text = "sessions dialog error: " .. tostring(err), buttons = "OK" }
+  end
+end
 function UI.init(plugin)
   -- nothing extra yet; commands registered in main.lua
 end
