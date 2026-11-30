@@ -66,6 +66,9 @@ local STR = {
   -- sessions
   sess_title      = { zh = "AIprite 会话", en = "AIprite Sessions" },
   sess_new        = { zh = "＋ 新建对话", en = "+ New chat" },
+  sess_delete     = { zh = "删除", en = "Delete" },
+  sess_delete_confirm = { zh = "删除会话 %s？\n（若正在运行会先发停止信号；删除不可恢复）", en = "Delete session %s?\n(running agents get a stop signal first; this cannot be undone)" },
+  sess_deleted    = { zh = "会话已删除。", en = "Session deleted." },
   sess_prompt_prefix = { zh = "提示词：", en = "Prompt: " },
   sess_finished   = { zh = "该会话已结束——选一个绘画中的会话，或在主面板点「开始作画」新开一个。", en = "That session has ended - pick a running one, or start a new chat with Run Agent." },
   log_send        = { zh = "发送", en = "Send" },
@@ -524,6 +527,30 @@ local function log_entry_text(v)
   return nil
 end
 
+-- delete a whole session dir (stop a running agent first)
+local function delete_session_dir(dir)
+  -- stop signal: a running agent exits before its next step
+  pcall(function()
+    local f = io.open(dir .. Util.SEP .. "stop", "wb")
+    if f then f:write("stop"); f:close() end
+  end)
+  for _, name in ipairs(app.fs.listFiles(dir)) do
+    local p = dir .. Util.SEP .. name
+    if app.fs.isDirectory(p) then
+      for _, f2 in ipairs(app.fs.listFiles(p)) do
+        pcall(os.remove, p .. Util.SEP .. f2)
+      end
+      pcall(function() app.fs.removeDirectory(p) end)
+      if app.fs.isDirectory(p) then pcall(os.remove, p) end
+    else
+      pcall(os.remove, p)
+    end
+  end
+  pcall(function() app.fs.removeDirectory(dir) end)
+  if app.fs.isDirectory(dir) then pcall(os.remove, dir) end
+  return not app.fs.isDirectory(dir)
+end
+
 -- open (or refresh) the sessions dialog for the given list + selection
 
 -- one session dir -> {dir, name, label, status, prompt, running}
@@ -631,6 +658,29 @@ local function open_sessions_dialog(sel_dir)
     if panel then panel:modify { id = "prompt", text = "" } end
     sessions_sel_dir = nil
     if sdlg then sdlg:close() end
+  end }
+  sdlg:button { id = "sessdel", text = t("sess_delete"), onclick = function()
+    local d = sdlg and sdlg.data or nil
+    local picked = d and d.sess or nil
+    local target = nil
+    for _, s in ipairs(sessions_list) do
+      if s.label == picked then target = s.dir break end
+    end
+    if not target then return end
+    local res = app.alert {
+      title = "AIprite",
+      text = t("sess_delete_confirm"):format(app.fs.fileName(target)),
+      buttons = { t("sess_delete"), t("s_cancel") }
+    }
+    if res ~= 1 then return end
+    if delete_session_dir(target) then
+      if sessions_sel_dir == target then sessions_sel_dir = nil end
+      app.alert { title = "AIprite", text = t("sess_deleted"), buttons = "OK" }
+      if sdlg then sdlg:close() end
+      UI.show_sessions()
+    else
+      app.alert { title = "AIprite", text = "delete failed (file in use?)", buttons = "OK" }
+    end
   end }
   if sdlg.newrow then sdlg:newrow() end
   sdlg:label { id = "sessstatus", text = "" }
