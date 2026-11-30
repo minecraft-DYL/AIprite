@@ -463,7 +463,7 @@ local sdlg = nil
 local sdlg_timer = nil
 local sessions_list = {}    -- scanned session infos, newest first
 local sessions_sel_dir = nil
-local LOG_LINES = 22        -- rendered console lines (wrapped)
+local LOG_LINES = 12        -- rendered console lines (wrapped)
 local LOG_WIDTH = 46        -- display columns per line (CJK counts 2)
 
 -- wrap text into display-width chunks; CJK chars count as 2 columns
@@ -764,7 +764,7 @@ local function open_sessions_dialog(sel_dir)
               for _, w in ipairs(wrap_log_text(txt, LOG_WIDTH)) do
                 console[#console + 1] = w
               end
-              console[#console + 1] = ""
+
             end
           end
         end
