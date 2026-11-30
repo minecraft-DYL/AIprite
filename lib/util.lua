@@ -141,10 +141,43 @@ function Util.rgba_to_hex(c)
   return string.format("#%02x%02x%02x%02x", c.red, c.green, c.blue, c.alpha)
 end
 
-function Util.truncate(s, n)
+-- replace invalid UTF-8 bytes with '?' (byte-cut CJK used to crash the
+-- widget font layout with a native error)
+function Util.utf8_safe(s)
   s = tostring(s or "")
-  if #s <= n then return s end
-  return s:sub(1, n) .. "...(truncated)"
+  if not utf8 then return s end
+  local out = {}
+  local i, n = 1, #s
+  while i <= n do
+    local ok, cp = pcall(utf8.codepoint, s, i)
+    local len = nil
+    if ok and cp then
+      local okc, ch = pcall(utf8.char, cp)
+      if okc and ch then
+        len = #ch
+        out[#out + 1] = s:sub(i, i + len - 1)
+      end
+    end
+    if not len then
+      out[#out + 1] = "?"
+      i = i + 1
+    else
+      i = i + len
+    end
+  end
+  return table.concat(out)
+end
+
+function Util.truncate(s, n)
+  s = Util.utf8_safe(s)
+  -- cut on character boundaries, never mid-CJK
+  local ok, len = pcall(utf8.len, s)
+  if ok and len and len > n and utf8.offset then
+    local cut = utf8.offset(s, n + 1)
+    if cut then return s:sub(1, cut - 1) .. "…(截断)" end
+  end
+  if #s > n * 4 + 16 then return s:sub(1, n * 4) .. "..." end
+  return s
 end
 
 return Util

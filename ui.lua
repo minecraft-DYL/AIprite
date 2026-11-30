@@ -465,6 +465,7 @@ local LOG_WIDTH = 46        -- display columns per line (CJK counts 2)
 
 -- wrap text into display-width chunks; CJK chars count as 2 columns
 local function wrap_log_text(text, width)
+  text = Util.utf8_safe(text)  -- invalid bytes would crash the font layout
   local out = {}
   local line = ""
   local w = 0
@@ -562,7 +563,7 @@ local function session_info(dir)
   if #name == 15 and name:match("^%d%d%d%d%d%d%d%d%-%d%d%d%d%d%d$") then
     shown_name = name:sub(5, 6) .. "-" .. name:sub(7, 8) .. " " .. name:sub(10, 11) .. ":" .. name:sub(12, 13)
   end
-  local label = string.format("%s │ %s │ %s", shown_name, status, Util.truncate((prompt:gsub("[\r\n]+", " ")), 30))
+  local label = string.format("%s | %s | %s", shown_name, status, Util.truncate((prompt:gsub("[\r\n]+", " ")), 30))
   return { dir = dir, name = name, label = label, status = status, prompt = prompt, running = running }
 end
 
