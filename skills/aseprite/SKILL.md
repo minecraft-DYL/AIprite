@@ -10,19 +10,30 @@ description: 画、改、动画、导出像素画 / MC 素材 / 游戏素材时�
 ## 铁律
 
 1. **每次画完必须 `aseprite.preview` + read 那个 PNG 亲眼检查**，不满意自己改，直到达标
-2. 所有文件放 `%APPDATA%\Aseprite\AIprite\workspace\`（Lua 里用正斜杠路径）
-3. 每完成一个世代 `saveCopyAs` 存版本：`<名字>_v01.aseprite`、`_v02`…（存工作区，别覆盖原件）
+2. 所有产物写到 `os.getenv("AIPRITE_OUTPUT_DIR")` 指向的目录（Lua 里用正斜杠路径）。这个目录由 `opencode.json` 的 `plugins[].options.output_dir` 配置，默认 `%APPDATA%\Aseprite\AIprite\workspace`；用 `aseprite.status` 可查看当前值
+3. **原地覆盖**：改图直接 `saveCopyAs` 到同一个文件名，**不要**生成 `_v01/_v02` 版本文件（用户明确要求保留版本时除外）
 4. 交付时用 `aseprite.open` 在 GUI 里打开给用户看
 5. Lua 里 `print()` 是唯一输出通道；出错时输出为空/exit≠0，先 print 检查中间状态
 
+## 省 Token 规则（重要）
+
+- `print()` **只输出一行结论**（如 `saved 16x16 frames=1`），**禁止**打印像素图、长数组、完整脚本、逐像素日志
+- 一次改动只 preview 一次；画面没变就不要重复 preview
+- 能一步做完的（新建 + 画 + 保存）合成**一个** `aseprite.run`，不要拆成多次往返
+- preview 的 `max_side` 用 256–512，够看就行，别用大图烧 token
+- 回复里只报结果和文件路径，不要把 Lua 脚本贴回给用户
+- 需要中间值时，`print` 只打印关键数字（`w,h`、计数），不要 dump 整张表
+
 ## 快速配方
 
-### 新建 + 画
+### 新建 + 画 + 覆盖保存
 ```lua
+local dir = os.getenv("AIPRITE_OUTPUT_DIR")
 local s = Sprite(64, 64, ColorMode.RGB)   -- 新精灵即活动文档
 local img = s.layers[1]:cel(1).image
 img:drawPixel(x, y, app.pixelColor.rgba(r, g, b, a))
-s:saveCopyAs("C:/Users/Administrator/AppData/Roaming/Aseprite/AIprite/workspace/name.aseprite")
+s:saveCopyAs(dir .. "/name.aseprite")
+print("saved 64x64")
 ```
 
 ### 画形状（无 drawRect API，手写循环）
@@ -31,12 +42,13 @@ s:saveCopyAs("C:/Users/Administrator/AppData/Roaming/Aseprite/AIprite/workspace/
 - 矩形：双层 for
 - 泛洪：队列 BFS，比较 rgbaR/G/B/A
 
-### 编辑已有文件
+### 编辑已有文件（覆盖）
 ```lua
-local s = app.open("C:/.../file.aseprite")   -- 载入
+local dir = os.getenv("AIPRITE_OUTPUT_DIR")
+local s = app.open(dir .. "/file.aseprite")   -- 载入
 -- ...改...
-s:saveCopyAs(".../file_v02.aseprite")        -- 存新版本
-s:close()                                    -- 批模式里关掉，避免占锁
+s:saveCopyAs(dir .. "/file.aseprite")          -- 覆盖原文件
+s:close()                                      -- 批模式里关掉，避免占锁
 ```
 
 ### 动画
@@ -44,9 +56,9 @@ s:close()                                    -- 批模式里关掉，避免占�
 local s = app.open("...")
 for f = 2, 4 do s:newEmptyFrame(f) end
 -- 逐帧画: s.layers[1]:cel(f).image
-s:newTag(1, 4)  -- 不存在则用: app.command.NewFrameTag? 用 Tag 对象:
--- 标准: local tag = s:newTag(1, 4); tag.name = "idle"; tag.direction = AniDir.FORWARD
-s:saveCopyAs(".../anim_v01.aseprite")
+local tag = s:newTag(1, 4)
+tag.name = "idle"; tag.direction = AniDir.FORWARD
+s:saveCopyAs(".../anim.aseprite")
 ```
 
 ### 导出
@@ -96,6 +108,6 @@ app.command.InvertColor {}
 ## 自查清单（交付前）
 
 1. preview 看过 ≥1 次，剪影/配色/明暗过关
-2. 版本文件已存（_v01/_v02…）
+2. 已原地覆盖目标文件（没有多余版本文件）
 3. `aseprite.open` 已在 GUI 里打开给用户
-4. 告诉用户文件路径和版本列表
+4. 告诉用户文件路径（一行即可）
