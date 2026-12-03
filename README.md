@@ -8,7 +8,8 @@ export, and `app.command.*` for any built-in command.
 
 ![AIprite promo](docs/promo.gif)
 
-*22-second promo drawn frame-by-frame with this plugin — see `examples/make_promo.lua`.*
+*22-second promo drawn frame-by-frame with this plugin, with an 8-bit soundtrack
+synthesized in `examples/make_audio.mjs`.*
 
 ## Why it works
 
