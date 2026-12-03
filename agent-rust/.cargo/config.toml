@@ -1,3 +1,0 @@
-[build]
-# keep build output inside the project (workspace rule: nothing at D:\claw root)
-target-dir = "target"

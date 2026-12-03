@@ -1,4 +1,7 @@
-agent-rust/target/*
-!agent-rust/target/release/
-agent-rust/target/release/*
-!agent-rust/target/release/aiprite-agent.exe
+# plugin runtime output
+output/
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.log

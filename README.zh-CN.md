@@ -1,84 +1,105 @@
-# AIprite — Aseprite AI 画师
+# AIprite — 让 AI 直接操作 Aseprite 的 OpenCode 插件
 
-让大模型**在 Aseprite 里画画**。你给一段提示词，AI 看着画布作画，对照提示词自查，不满意就重画——一版一版迭代到满意为止。底层用 **NVIDIA NIM 免费模型 `z-ai/glm-5.3-flash`**（带视觉 + 函数调用，免刷卡、零费用）。
+让 AI 编码代理**直接在 Aseprite 里画画**。不需要安装任何 Aseprite 扩展，所以
+Aseprite 怎么自动更新都不会坏：每次工具调用都会执行
+`aseprite.exe -b --script <生成的 Lua>`，因此能用到**完整的 Aseprite Lua API** ——
+精灵、图层、帧、标签、调色板、颜色模式、导出，以及 `app.command.*` 覆盖所有内置命令。
 
-## 特性
+![AIprite 宣传片](docs/promo.gif)
 
-- **AI 能看画布** —— 每轮迭代都会把当前画布截图喂给模型，对照你的提示词自查（视觉循环）。
-- **真·画图** —— 像素、直线、矩形、椭圆、油漆桶、替换颜色、位移/翻转/旋转、选区、撤销重做。
-- **Aseprite 功能全覆盖** —— 图层与图层组（不透明度/混合模式/排序）、帧与动画（时长、标签 Tag）、调色板（读/写/加载/保存）、颜色模式（RGB / 灰度 / 索引）、画布与精灵缩放、裁剪、网格、打开/保存/另存，导出 **png / jpg / gif / ico / bmp / tga / pcx / webp**。还有 `run_command` 逃生舱，能驱动任意 Aseprite 内置命令。
-- **版本化管理** —— 每个世代自动快照（`v01.aseprite` + `v01.png` + 元数据），存在你的精灵文件旁边。版本管理器（Ctrl+Shift+V）可打开/删除/查看评估。
-- **提示词可带附件** —— 图片（png/jpg/webp）直接作为视觉输入；文本文件内联；其他类型会向模型说明文件信息。
-- **随时手动结束** —— 面板 Stop 按钮（写停止标记，智能体下一轮退出），或直接关掉驱动控制台。
-- **抗更新** —— 插件装在 Aseprite **用户扩展目录**（`%APPDATA%\Aseprite\extensions`），自更新/重编译永远不会碰它；重跑一次 `install.bat` 即可修复或升级。
+*22 秒宣传片，全部由本插件逐帧绘制 —— 源码见 `examples/make_promo.lua`。*
 
-## 工作原理
+## 原理
 
 ```
-┌────────────── Aseprite ──────────────┐         ┌──── aiprite-agent（Rust 单文件）────┐
-│  AIprite 扩展                         │         │  NVIDIA NIM（chat + tools）        │
-│   ├─ 50 个画图工具（Lua）              │ ◄──────► │  视觉：画布截图 → base64 → VLM     │
-│   ├─ WebSocket 客户端 ────────────────┼─ ws ───►│  ▲ 工具调用      │ 截图            │
-│   └─ Timer + 文件队列兜底             │  文件    │  └── 智能体循环：画 → 看 → 自查     │
-└──────────────────────────────────────┘         └────────────────────────────────────┘
+OpenCode ──► aseprite.run / preview / open / status
+                    │
+                    ▼
+        aseprite.exe -b --script file.lua   （无头批模式，完整 Lua API）
+                    │
+                    ▼
+        sprite.aseprite / .png / .gif / ... 写到产物目录
 ```
 
-扩展负责执行工具调用；驱动负责对话与 API 调用（Aseprite 的 Lua 沙箱不能启动进程也不能发 HTTP）。驱动是**编译好的单个 exe（约 1.8 MB，零依赖、无需 Python）**，从 Aseprite 面板启动时通过 VBS 包装器隐藏控制台窗口。传输优先 WebSocket（实时、不卡界面），自动降级为 JSON 文件队列。
+- **抗更新** —— 不往 Aseprite 目录里装任何东西，没有扩展、没有脚本进
+  `%APPDATA%\Aseprite\extensions`。重装或自动更新 Aseprite 都不受影响。
+- **能力完整** —— 代理直接写真正的 Lua，Lua API 能做的都能做，还能用
+  `app.command.*` 调用任意菜单命令。
+- **自己检查画面** —— `aseprite.preview` 导出 PNG 并返回路径，模型可以亲眼看图再迭代。
+- **省 Token** —— 工具输出有上限（`max_output_chars`，默认 4000），配套 Skill 要求模型
+  只打印一行结论。
 
 ## 安装
 
-需求：**Aseprite 1.3+**。驱动已编译好随包提供，**不需要 Python、不需要 Node**。
-
-1. 下载/克隆本仓库（或直接下 release 里的 `AIprite-extension-vX.zip` 解压）。
-2. 双击 `install.bat`（把扩展装进 `%APPDATA%\Aseprite\extensions\AIprite` 并生成默认配置）。
-3. 配置 NVIDIA NIM 密钥：若存在 `D:\key.jsonl` 会自动读取其中的 `NVIDIA_API_KEY`；否则编辑 `%APPDATA%\Aseprite\AIprite\config.json`：
+1. 把 `plugins/aiprite` 复制到 OpenCode 插件目录，例如
+   `~/.config/opencode/plugins/aiprite`（也可以放任意位置，在配置里写绝对路径）。
+2. 在 `~/.config/opencode/opencode.json` 注册：
 
 ```json
-{ "api_key": "nvapi-...", "model": "z-ai/glm-5.3-flash" }
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": [
+    {
+      "package": "D:/path/to/plugins/aiprite",
+      "options": {
+        "output_dir": "D:/art/output",
+        "max_output_chars": 4000
+      }
+    }
+  ]
+}
 ```
 
-   （免费密钥在 [build.nvidia.com](https://build.nvidia.com) 申请；也支持用 `key_file`/`key_field` 指向任意含密钥的文件。）
+3. 把 `skills/aseprite` 复制到 `~/.config/opencode/skills/aseprite`（或项目的
+   `.opencode/skills/`），让代理拿到像素画工作流。
+4. 确保 `aseprite.exe` 在已知路径（`D:\软件2\Aseprite\aseprite.exe`、
+   `C:\Program Files\Aseprite\aseprite.exe`），或者在 options 里、或
+   `%APPDATA%\Aseprite\AIprite\opencode.json` 里设置 `aseprite_path`。
 
-4. 重启 Aseprite。首次使用时允许脚本的 socket/文件权限弹窗。
+## 配置项
 
-## 使用
-
-1. 打开或新建一个精灵。
-2. `View → AIprite: AI Painter Panel`（或 **Ctrl+Shift+A**）。
-3. 输入提示词，可附参考图，点 **Run Agent**。
-4. 版本出现在 `<精灵目录>/<文件名>.ai-versions\`；**Suggest** 按钮让 AI 只评审不动笔，给出具体改进建议（含坐标/颜色）。
-
-提示词示例：
-
-- `32x32 迷你史莱姆，4 帧 idle 动画，绿紫渐变，每代保存版本，满意后结束`
-- `把当前画布重画成 16 色索引的黄昏风景，天空加抖动`
-- `给角色加一圈 2px 深色描边，放在独立图层`
-
-## 配置
-
-`%APPDATA%\Aseprite\AIprite\config.json`（也可在 Settings 对话框里改）：
-
-| 键 | 默认 | 说明 |
+| 选项 | 默认值 | 说明 |
 |---|---|---|
-| `model` | `z-ai/glm-5.3-flash` | 任意 NIM 模型 id |
-| `vision_model` | （同 model） | 评审用的视觉模型 |
-| `key_file` / `key_field` | `D:\key.jsonl` / `NVIDIA_API_KEY` | 密钥文件 |
-| `max_iterations` | `40` | 智能体迭代上限 |
-| `screenshot_max_side` | `512` | 视觉截图降采样 |
-| `reasoning_effort` | `low` | `low`/`high`/`max` |
-| `ws_port` | `18777` | 桥接端口 |
-| `language` | `zh` | 智能体系统提示词语言 |
+| `output_dir` | `%APPDATA%\Aseprite\AIprite\workspace` | 精灵、预览、导出的产物目录，自动创建。Lua 里通过 `AIPRITE_OUTPUT_DIR` 访问。 |
+| `aseprite_path` | 自动探测 | 显式指定 `aseprite.exe` 路径。 |
+| `max_output_chars` | `4000` | 工具输出上限，控制 Token 消耗。 |
 
-## 卸载
+`opencode.json` 里的 options 优先级高于 `%APPDATA%\Aseprite\AIprite\opencode.json`。
 
-运行 `uninstall.bat`（移除扩展；桥接数据保留在 `%APPDATA%\Aseprite\AIprite`）。
+## 工具
 
-## 已知限制
+| 工具 | 作用 |
+|---|---|
+| `aseprite.run` | 在 Aseprite 里跑任意 Lua（无头批模式，完整 API）。`print()` 是输出通道。 |
+| `aseprite.preview` | 把 `.aseprite`/`.png`/`.gif` 导出成 PNG 并返回路径，模型可直接读图检查。 |
+| `aseprite.open` | 在可见的 Aseprite GUI 里打开文件。 |
+| `aseprite.status` | 显示探测到的 `aseprite.exe`、版本、产物目录及配置来源。 |
 
-- Aseprite 脚本 API 没有暴露文字渲染（无 `Image:drawText`），AI 无法直接往画布上写字。
-- NIM 免费额度有限流，内容安全筛查偶有误判——AIprite 会自动退避重试并对历史做消毒处理。
-- 超大画布（>2048px）的视觉截图会降采样。
+### 示例
+
+```lua
+-- aseprite.run
+local dir = os.getenv("AIPRITE_OUTPUT_DIR")
+local s = Sprite(16, 16, ColorMode.RGB)
+local img = s.layers[1]:cel(1).image
+for y = 4, 11 do
+  for x = 4, 11 do img:drawPixel(x, y, app.pixelColor.rgba(74, 222, 128, 255)) end
+end
+s:saveCopyAs(dir .. "/slime.aseprite")
+s:saveCopyAs(dir .. "/slime.png")
+print("saved 16x16")
+```
+
+然后对 `slime.aseprite` 调用 `aseprite.preview`，读返回的 PNG 就能看到画面。
+
+## 注意事项
+
+- 批模式没有 GUI 渲染状态：`saveCopyAs` 偶尔写出空文件，先 `app.refresh()` 再重试。
+- Lua 路径统一用正斜杠 `/`。
+- 用完 `s:close()`，避免文件被占用。
+- 中文产物路径由插件注入 Lua 全局变量处理（Aseprite 的 ANSI `getenv` 会把它变乱码）。
+- 大循环可能超过 60 秒脚本超时，拆成多批跑。
 
 ## 许可
 
-MIT — 见 [LICENSE](LICENSE)。
+MIT —— 见 [LICENSE](LICENSE)。
