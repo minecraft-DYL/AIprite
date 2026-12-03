@@ -253,6 +253,7 @@ export default {
           properties: {
             file: { type: "string", description: "path to the sprite file" },
             max_side: { type: "integer", description: "downscale so max(w,h) <= this (default 512)" },
+            frame: { type: "integer", description: "which frame to preview (default 1)" },
           },
           required: ["file"],
           additionalProperties: false,
@@ -261,37 +262,38 @@ export default {
         execute: async (input: any) => {
           const file = String(input.file || "")
           const maxSide = Number(input.max_side) > 0 ? Number(input.max_side) : 512
+          const frame = Number(input.frame) > 0 ? Math.floor(Number(input.frame)) : 1
           if (!(await exists(file))) return { content: "ERROR: file not found: " + file }
           await fs.mkdir(config.outputDir, { recursive: true })
           const png = path.join(
             config.outputDir,
             path.basename(file).replace(/\.[^.]+$/, "") + `_preview_${Date.now() % 100000}.png`,
           )
+          // Always flatten one frame into a single PNG. saveCopyAs on an animated
+          // sprite writes one file PER FRAME (f_0001.png, ...), which floods the dir.
           const lua = `
 local s = app.open(${JSON.stringify(file)})
 app.refresh()
-local ok = pcall(function() s:saveCopyAs(${JSON.stringify(png)}) end)
-if not ok or not app.fs.isFile(${JSON.stringify(png)}) then
-  app.refresh()
-  s:saveCopyAs(${JSON.stringify(png)})
+local f = math.min(${frame}, #s.frames)
+local img = Image(s.width, s.height, s.colorMode)
+for _, layer in ipairs(s.layers) do
+  if layer.isVisible then
+    local cel = layer:cel(f)
+    if cel and cel.image then img:drawImage(cel.image, cel.position.x, cel.position.y, layer.opacity) end
+  end
 end
-local w, h = s.width, s.height
+local w, h = img.width, img.height
 if math.max(w, h) > ${maxSide} then
   local scale = ${maxSide} / math.max(w, h)
-  local img = Image(s.width, s.height, s.colorMode)
-  for _, layer in ipairs(s.layers) do
-    if layer.isVisible then
-      for f = 1, #s.frames do
-        local cel = layer:cel(f)
-        if cel and cel.image then img:drawImage(cel.image, cel.position.x, cel.position.y, layer.opacity) end
-      end
-    end
-  end
   img:resize(math.max(1, math.floor(w * scale + 0.5)), math.max(1, math.floor(h * scale + 0.5)))
-  img:saveAs(${JSON.stringify(png)})
   w, h = img.width, img.height
 end
-print("PREVIEW " .. ${JSON.stringify(png)} .. " " .. w .. "x" .. h .. " frames=" .. #s.frames .. " layers=" .. #s.layers)
+img:saveAs(${JSON.stringify(png)})
+if not app.fs.isFile(${JSON.stringify(png)}) then
+  app.refresh()
+  img:saveAs(${JSON.stringify(png)})
+end
+print("PREVIEW " .. ${JSON.stringify(png)} .. " " .. w .. "x" .. h .. " frame=" .. f .. "/" .. #s.frames .. " layers=" .. #s.layers)
 s:close()
 `
           const { code, output } = await runLua(lua, 60000)
