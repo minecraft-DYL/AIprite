@@ -250,41 +250,45 @@ local JPAL = {
 }
 
 local CLAWD = {
-  "................",
-  ".....oooooo.....",
-  "....obbbbbbo....",
-  "...obbbbbbbbo...",
-  "...obkbbbbkbo...",
-  "...obbbbbbbbo...",
-  "...obbbbbbbbo...",
-  "....obbbbbbo....",
-  "..o..oooooo..o..",
-  ".obo........obo.",
-  ".obo........obo.",
-  "..o..........o..",
-  "................",
+  ".................",
+  "......oooo.......",
+  ".....obbbbo......",
+  "....obbbbbbo.....",
+  "...obbbbbbbbo....",
+  "...obkkbbkkbo....",
+  "...obkkbbkkbo....",
+  "...obbbbbbbbo....",
+  "..oobbbbbbbboo...",
+  ".obbo.obbbbo.obbo",
+  ".obo..obbbbo..obo",
+  "..o...oooo...o...",
+  "......o..o.......",
+  ".....oo..oo......",
+  ".................",
 }
 local CPAL = {
-  o = { 120, 52, 30 },
-  b = { 214, 118, 80 },
-  k = { 40, 20, 14 },
+  o = { 158, 70, 44 },
+  b = { 236, 132, 92 },
+  k = { 30, 20, 18 },
 }
 
 local DOTS = {
-  "............",
-  "...oooooo...",
-  "..obbbbbbo..",
-  ".obbbbbbbbo.",
-  ".obkbbbbkbo.",
-  ".obbbbbbbbo.",
-  ".obbbbbbbbo.",
-  "..obbbbbbo..",
-  "...oooooo...",
-  "..o.oooo.o..",
-  "..o......o..",
-  "............",
+  "..............",
+  "....oooooo....",
+  "...okkkkkko...",
+  "..okkkkkkkko..",
+  "..okkkkkkkko..",
+  "..oobbbbbboo..",
+  ".obbbbbbbbbbo.",
+  ".obbbbbbbbbbo.",
+  ".obbkkbbkkbbo.",
+  ".obbkkbbkkbbo.",
+  ".obbbbbbbbbbo.",
+  "..obbbbbbbbo..",
+  "...oooooooo...",
+  "..............",
 }
-local DPAL = { o = { 40, 44, 56 }, b = { 248, 248, 250 }, k = { 20, 22, 30 } }
+local DPAL = { o = { 18, 62, 112 }, b = { 70, 160, 230 }, k = { 18, 20, 26 } }
 
 -- ---------------------------------------------------------------- fx assets ----
 
@@ -414,10 +418,11 @@ end
 -- Origin: ocean + fish -> drain -> Aseprite timeline -> motivation.
 
 local MILESTONES = {
-  { year = "2001", label = "ASEPRITE BORN", pos = 0.04 },
-  { year = "2015", label = "OPEN SOURCE", pos = 0.27 },
-  { year = "2020", label = "EXTENSIONS", pos = 0.50 },
-  { year = "2024", label = "LLM LUA", pos = 0.73 },
+  { year = "2001", label = "ASEPRITE BORN", pos = 0.07 },
+  { year = "2015", label = "OPEN SOURCE", pos = 0.25 },
+  { year = "2017", label = "TRANSFORMER", pos = 0.43 },
+  { year = "2020", label = "EXTENSIONS", pos = 0.61 },
+  { year = "2023", label = "LLM CODES", pos = 0.79 },
   { year = "2026", label = "AIPRITE", pos = 0.96 },
 }
 
@@ -596,8 +601,10 @@ local function sceneBomb(img, t)
       textCenter(img, "THIS PLUGIN DID NOT EXIST", 24, 1, C.dim)
     end
     if t > 1.4 then
-      local beep = math.floor(t * 4) % 2 == 0
-      textCenter(img, beep and "3" or "3", 150, 1, C.red)
+      -- countdown 3 -> 2 -> 1, one step every 0.7 s
+      local remain = 3 - math.floor((t - 1.4) / 0.7)
+      if remain < 1 then remain = 1 end
+      textCenter(img, tostring(remain), 150, 2, C.red)
     end
   else
     -- explosion
@@ -650,7 +657,8 @@ local function sceneBomb(img, t)
         end
         cx = cx + textWidth(ch[1], 1) + 18
         if i < 3 then
-          arrow(img, cx - 14, 111, cx - 4, 111, C.dim, 2)
+          -- arrow fully inside the 8 px gap between the two chip frames
+          arrow(img, cx - 8, 111, cx - 2, 111, C.dim, 2)
         end
       end
     end
@@ -830,7 +838,7 @@ local function scenePrinciple(img, t)
   local walk = clampv(t / 1.2, 0, 1)
   local cx = math.floor(26 + (targetX - 26) * math.min(1, walk))
   local bob = (t < 1.2) and math.floor(math.abs(math.sin(t * 14)) * 2) or 0
-  sprite(img, CLAWD, CPAL, cx, 132 - bob, 2)
+  sprite(img, CLAWD, CPAL, cx, 130 - bob, 2)
   -- chalk arm
   if written > 0 then
     local s = STEPS[written]
@@ -878,9 +886,9 @@ local function sceneEnd(img, t)
   end
   if dx < W + 20 then
     local scl = 2
-    local w = math.floor(12 * scl * sq)
-    local h = math.floor(12 * scl / sq)
-    sprite(img, DOTS, DPAL, dx, dy + (12 * scl - h), scl)
+    local base = #DOTS
+    local h = math.floor(base * scl / sq)
+    sprite(img, DOTS, DPAL, dx, dy + (base * scl - h), scl)
     -- footprint
     if t > 1.9 and t < 4.0 and math.floor(t * 8) % 2 == 0 then
       rect(img, dx - 6, 148, 4, 2, C.dim)

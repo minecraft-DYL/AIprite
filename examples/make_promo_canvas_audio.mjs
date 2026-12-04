@@ -376,7 +376,7 @@ const T = {
   gap: 27.3, boom: 27.5, intro: 28.5, limits: 34, alts: 39, board: 44,
   end: 58, out: 68,
 }
-const MILESTONES = [13.8, 14.9, 15.8, 16.9, 18.0, 18.8]
+const MILESTONES = [13.89, 14.65, 15.41, 16.16, 16.92, 17.63]
 const CHALK = [46, 48, 50, 52, 54, 56]
 const STEPS_AT = [35.5, 37.0]
 
