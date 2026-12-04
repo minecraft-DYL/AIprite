@@ -41,8 +41,9 @@ ffmpeg -framerate 15 -i output/frames/f_%04d.png -i output/promo_canvas_audio.wa
   -c:v libx264 -pix_fmt yuv420p -vf "scale=1280:720:flags=neighbor" \
   -c:a aac -b:a 160k -shortest -movflags +faststart output/aiprite_promo_v2.mp4
 
-# 5. 生成 B站封面主稿（16:9 + 4:3），再整数最近邻放大到 1280x720 / 960x720
-#    aseprite -b -script examples/make_covers.lua
+# 5. 生成 B站封面（鲸鲸梗图：原图擦除旧气泡文字 + GDI+ 重绘，禁止像素化）
+#    注意 <outDir> 必须是 ASCII 路径（GDI+ 遇中文路径报 generic error），跑完拷回 output/
+#    powershell -NoProfile -ExecutionPolicy Bypass -File examples/make_covers_bubble.ps1 <srcJpg> <outDir>
 ```
 
 ## 分镜（52 秒）
