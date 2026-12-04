@@ -251,19 +251,19 @@ local JPAL = {
 
 local CLAWD = {
   "......oooooo.....",
-  "....oobbbbbbboo..",
+  "....oobbbbbboo...",
   "...obbbbbbbbbbo..",
   "..obbbbbbbbbbbbo.",
-  "..obkkkbbkkkbo...",
-  "..obkkkbbkkkbo...",
+  "..obbkkkbbkkkbbo.",
   "..obbbbbbbbbbbbo.",
-  ".oobbbbbbbbbbbbo.",
-  ".obbbbbbbbbbbbbo.",
+  "..obbbbbbbbbbbbo.",
+  ".obbbbbbbbbbbbbbo",
+  ".obbbbbbbbbbbbbbo",
   "oobbbbbbbbbbbbboo",
-  ".obbbbbbbbbbbbbo.",
-  ".obbbbbbbbbbbbbo.",
+  ".obbbbbbbbbbbbbbo",
+  "..obbbbbbbbbbbbo.",
   "...obbbbbbbbbbo..",
-  ".....obo...obo...",
+  ".....obo..obo....",
   ".....oo....oo....",
 }
 local CPAL = {
