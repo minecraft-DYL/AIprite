@@ -554,17 +554,17 @@ local function sceneOrigin(img, t)
     img:clear(rgba(C.bg0))
     local u = t - 13
     if u < 1.7 then
-      textCenter(img, typed("IF A PLUGIN LIKE THIS EXISTED", u, 0.8), 52, 1, C.dim)
-      textCenter(img, typed("WE'D BUILD A BETTER ONE", u - 0.6, 0.8), 78, 2, C.white)
+      textCenter(img, typed("IF A PLUGIN LIKE THIS EXISTED", u, 0.8), 64, 1, C.dim)
+      textCenter(img, typed("WE'D BUILD A BETTER ONE", u - 0.6, 0.8), 92, 2, C.white)
     elseif u < 3.3 then
       local v = u - 1.7
-      textCenter(img, typed("IT DIDN'T EXIST", v, 0.6), 52, 1, C.dim)
-      textCenter(img, typed("SO WE BUILT IT", v - 0.5, 0.7), 78, 2, C.cyan)
+      textCenter(img, typed("IT DIDN'T EXIST", v, 0.6), 64, 1, C.dim)
+      textCenter(img, typed("SO WE BUILT IT", v - 0.5, 0.7), 92, 2, C.cyan)
     else
       local v = u - 3.3
-      textCenter(img, typed("NO OTHER PLUGIN", v, 0.6), 50, 3, C.white)
-      textCenter(img, typed("DOES THIS", v - 0.5, 0.5), 86, 3, C.white)
-      if v > 1.0 then textCenter(img, "UNTIL NOW.", 132, 2, C.cyan) end
+      textCenter(img, typed("NO OTHER PLUGIN", v, 0.6), 62, 3, C.white)
+      textCenter(img, typed("DOES THIS", v - 0.5, 0.5), 98, 3, C.white)
+      if v > 1.0 then textCenter(img, "UNTIL NOW.", 140, 2, C.cyan) end
     end
   end
 end
