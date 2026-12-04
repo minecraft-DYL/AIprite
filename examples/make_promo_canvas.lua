@@ -341,6 +341,29 @@ end
 
 local SPLIT = 160
 
+-- text that flips colour pixel-by-pixel across a vertical seam:
+-- black letters on the white half, white letters on the black half
+local function splitText(img, str, x, y, scl, seam)
+  local cx = x
+  for i = 1, #str do
+    local g = FONT[str:sub(i, i)]
+    if g then
+      local ry = 0
+      for row in g:gmatch("[^|]+") do
+        for rx = 1, #row do
+          if row:sub(rx, rx) == "#" then
+            local px0 = cx + (rx - 1) * scl
+            local col = (px0 + math.floor(scl / 2) < seam) and C.black or C.white
+            rect(img, px0, y + ry * scl, scl, scl, col)
+          end
+        end
+        ry = ry + 1
+      end
+      cx = cx + 6 * scl
+    end
+  end
+end
+
 local function sceneOpen(img, t)
   img:clear(rgba(C.bg0))
   local logoY, scl = 58, 5
@@ -352,11 +375,11 @@ local function sceneOpen(img, t)
       -- fixed split: white on the left (AI), black on the right (the R side)
       rect(img, 0, 0, SPLIT, H, C.white)
       rect(img, SPLIT, 0, W - SPLIT, H, C.bg0)
-      -- the two words blink out for a frame now and then, then vanish (歌姫失格)
+      -- the word blinks out for a frame now and then, then vanishes (歌姫失格)
       local shown = t < 2.93 and math.floor((t - 0.55) / 0.0667) % 7 ~= 3
       if t >= 0.55 and shown then
-        text(img, "AI", 52, logoY, scl, C.black)
-        text(img, "PRITE", SPLIT + 4, logoY, scl, C.white)
+        -- whole word centred on the canvas, flipping colour at the seam
+        splitText(img, "AIPRITE", math.floor((W - textWidth("AIPRITE", scl)) / 2), logoY, scl, SPLIT)
       end
       if t >= 2.2 then
         -- tagline straddles the seam: black letters on the white half, white on the black half
@@ -372,9 +395,11 @@ local function sceneOpen(img, t)
     -- unify: the white half wipes upward, then the logo snaps together
     local p = clampv((t - 3.40) / 0.55, 0, 1)
     if p < 1 then
-      text(img, "PRITE", SPLIT, logoY, scl, C.black)
-      text(img, "AI", 52, logoY, scl, C.white)
-      rect(img, SPLIT, -math.floor(p * H), W - SPLIT, H, C.white)
+      -- both halves collapse to black, the whole word snaps together in white
+      rect(img, 0, 0, W, H, C.bg0)
+      text(img, "AIPRITE", math.floor((W - textWidth("AIPRITE", scl)) / 2), logoY, scl, C.white)
+      -- the old white half slides off to the left
+      rect(img, -math.floor(p * SPLIT), 0, SPLIT, H, C.white)
     elseif t < 4.05 then
       rect(img, 0, 0, W, H, C.white)
     else
