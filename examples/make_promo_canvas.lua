@@ -165,26 +165,71 @@ local FONT = {
   ["#"] = ".#.#.|#####|.#.#.|.#.#.|.#.#.|#####|.#.#.",
 }
 
+-- CJK glyphs (16x16 SimHei 1-bit); try several locations, first hit wins
+local G = {}
+do
+  local candidates = {}
+  if AIPRITE_SCRIPT_DIR and AIPRITE_SCRIPT_DIR ~= "" then
+    candidates[#candidates + 1] = AIPRITE_SCRIPT_DIR .. "/aiprite_glyphs.lua"
+  end
+  local here = (arg and arg[0] or ""):match("^(.*)[/\\]")
+  if here and here ~= "" then
+    candidates[#candidates + 1] = here .. "/aiprite_glyphs.lua"
+  end
+  candidates[#candidates + 1] = "aiprite_glyphs.lua"
+  for _, path in ipairs(candidates) do
+    local ok, lib = pcall(dofile, path)
+    if ok and type(lib) == "table" then G = lib break end
+  end
+end
+
+local function isCJK(code)
+  return (code >= 0x2E80 and code <= 0x9FFF) or (code >= 0xFF00 and code <= 0xFFEF)
+end
+
 local function textWidth(str, scale)
-  return #str * 6 * scale - scale
+  local w = 0
+  for _, code in utf8.codes(str) do
+    w = w + (isCJK(code) and 17 or 6) * scale
+  end
+  return w - scale
 end
 
 local function text(img, str, x, y, scale, c, a)
+  local hasCJK = false
+  for _, code in utf8.codes(str) do if isCJK(code) then hasCJK = true break end end
+  local asciiDy = hasCJK and math.floor(4.5 * scale) or 0
   local cx = x
-  for i = 1, #str do
-    local g = FONT[str:sub(i, i)]
-    if g then
+  for _, code in utf8.codes(str) do
+    local ch = utf8.char(code)
+    local gl = FONT[ch]
+    if gl then
       local ry = 0
-      for row in g:gmatch("[^|]+") do
+      for row in gl:gmatch("[^|]+") do
         for rx = 1, #row do
           if row:sub(rx, rx) == "#" then
-            rect(img, cx + (rx - 1) * scale, y + ry * scale, scale, scale, c, a)
+            rect(img, cx + (rx - 1) * scale, y + asciiDy + ry * scale, scale, scale, c, a)
           end
         end
         ry = ry + 1
       end
+      cx = cx + 6 * scale
+    else
+      local g = G[code]
+      if g then
+        for ry = 1, g.h do
+          local bits = g.r[ry]
+          for rx = 1, #bits do
+            if bits:sub(rx, rx) == "1" then
+              rect(img, cx + (rx - 1) * scale, y + (ry - 1) * scale, scale, scale, c, a)
+            end
+          end
+        end
+        cx = cx + 17 * scale
+      else
+        cx = cx + 6 * scale
+      end
     end
-    cx = cx + 6 * scale
   end
 end
 
@@ -196,8 +241,18 @@ end
 local function typed(str, elapsed, dur)
   if elapsed <= 0 then return "" end
   if elapsed >= dur then return str end
-  local n = math.floor(#str * (elapsed / dur) + 0.0001)
-  return str:sub(1, math.max(0, math.min(#str, n)))
+  -- reveal by CHARACTER (utf8-safe), never by raw bytes
+  local chars = 0
+  for _ in utf8.codes(str) do chars = chars + 1 end
+  local want = math.floor(chars * (elapsed / dur) + 0.0001)
+  local cnt, last = 0, 0
+  for pos in utf8.codes(str) do
+    cnt = cnt + 1
+    if cnt > want then break end
+    last = pos
+  end
+  if cnt <= want then return str end
+  return str:sub(1, math.max(0, last - 1))
 end
 
 local function arrow(img, x0, y0, x1, y1, c, head)
@@ -360,11 +415,15 @@ local function sceneOpen(img, t)
       end
       if t >= 2.2 then
         -- tagline straddles the seam: black letters on the white half, white on the black half
-        local tag = "AN OPENCODE PLUGIN"
+        local tag = "一个 OpenCode 插件"
         local tx0 = math.floor((W - textWidth(tag, 1)) / 2)
-        for i = 1, #tag do
-          local chx = tx0 + (i - 1) * 6
-          text(img, tag:sub(i, i), chx, 122, 1, chx + 3 < SPLIT and C.black or C.white)
+        local ccx = tx0
+        for _, code in utf8.codes(tag) do
+          local ch = utf8.char(code)
+          local cw = isCJK(code) and 17 or 6
+          local col = (ccx + cw / 2 < SPLIT) and C.black or C.white
+          text(img, ch, ccx, 122, 1, col)
+          ccx = ccx + cw
         end
       end
     end
@@ -383,7 +442,7 @@ local function sceneOpen(img, t)
       textCenter(img, "AIPRITE", 56, 6, C.white)
       local u = clampv((t - 4.15) / 0.5, 0, 1)
       rect(img, 57, 104, math.floor(205 * u), 2, C.cyan)
-      textCenter(img, "AI-DRAWN PIXEL ART", 122, 1, C.dim)
+      textCenter(img, "用 AI 画像素画", 122, 1, C.dim)
     end
   end
 
@@ -403,11 +462,11 @@ end
 -- Origin: ocean + fish -> drain -> Aseprite timeline -> motivation.
 
 local MILESTONES = {
-  { year = "2001", label = "ASEPRITE BORN", pos = 0.07 },
-  { year = "2015", label = "OPEN SOURCE", pos = 0.25 },
-  { year = "2017", label = "TRANSFORMER", pos = 0.43 },
-  { year = "2020", label = "EXTENSIONS", pos = 0.61 },
-  { year = "2023", label = "LLM CODES", pos = 0.79 },
+  { year = "2001", label = "诞生", pos = 0.07 },
+  { year = "2015", label = "开源", pos = 0.25 },
+  { year = "2017", label = "Transformer", pos = 0.43 },
+  { year = "2020", label = "扩展", pos = 0.61 },
+  { year = "2023", label = "LLM 写码", pos = 0.79 },
   { year = "2026", label = "AIPRITE", pos = 0.96 },
 }
 
@@ -514,7 +573,7 @@ local function sceneOrigin(img, t)
     local fy = math.floor(78 + math.sin(t * 1.8) * 12)
     drawFish(img, fx, fy, t)
     -- caption
-    if t > 0.8 then textCenter(img, "EVERY PIXEL HAS A HISTORY", 152, 1, { 150, 200, 220 }) end
+    if t > 0.8 then textCenter(img, "每个像素都有一段历史", 152, 1, { 150, 200, 220 }) end
   elseif t < 7.6 then
     -- ---------------- drain ----------------
     img:drawImage(oceanGrad)
@@ -529,7 +588,7 @@ local function sceneOrigin(img, t)
     -- ---------------- timeline ----------------
     img:clear(rgba(C.bg0))
     local u = t - 7.6
-    textCenter(img, "ASEPRITE / PLUGIN TIMELINE", 24, 1, C.dim)
+    textCenter(img, "ASEPRITE 与插件的时间线", 24, 1, C.dim)
     local p = clampv(u / 4.2, 0, 1)
     local x0, x1 = 26, 294
     local lx = math.floor(x0 + (x1 - x0) * p)
@@ -547,24 +606,24 @@ local function sceneOrigin(img, t)
       end
     end
     if u > 4.4 then
-      textCenter(img, "NOBODY BUILT THE LAST ONE", 146, 1, C.dim)
+      textCenter(img, "但那时还没有人做", 146, 1, C.dim)
     end
   else
     -- ---------------- motivation ----------------
     img:clear(rgba(C.bg0))
     local u = t - 13
     if u < 1.7 then
-      textCenter(img, typed("IF A PLUGIN LIKE THIS EXISTED", u, 0.8), 64, 1, C.dim)
-      textCenter(img, typed("WE'D BUILD A BETTER ONE", u - 0.6, 0.8), 92, 2, C.white)
+      textCenter(img, typed("如果这样的插件存在", u, 0.8), 64, 1, C.dim)
+      textCenter(img, typed("我们会做得更好", u - 0.6, 0.8), 92, 2, C.white)
     elseif u < 3.3 then
       local v = u - 1.7
-      textCenter(img, typed("IT DIDN'T EXIST", v, 0.6), 64, 1, C.dim)
-      textCenter(img, typed("SO WE BUILT IT", v - 0.5, 0.7), 92, 2, C.cyan)
+      textCenter(img, typed("它并不存在", v, 0.6), 64, 1, C.dim)
+      textCenter(img, typed("所以我们做了", v - 0.5, 0.7), 92, 2, C.cyan)
     else
       local v = u - 3.3
-      textCenter(img, typed("NO OTHER PLUGIN", v, 0.6), 62, 3, C.white)
-      textCenter(img, typed("DOES THIS", v - 0.5, 0.5), 98, 3, C.white)
-      if v > 1.0 then textCenter(img, "UNTIL NOW.", 140, 2, C.cyan) end
+      textCenter(img, typed("没有别的插件", v, 0.6), 62, 3, C.white)
+      textCenter(img, typed("能做到这些", v - 0.5, 0.5), 98, 3, C.white)
+      if v > 1.0 then textCenter(img, "直到现在。", 140, 2, C.cyan) end
     end
   end
 end
@@ -620,7 +679,7 @@ local function sceneBomb(img, t)
     if t > 0.8 then dx = math.floor(math.sin(t * 40) * shake) end
     drawBomb(img, 160 + dx, cy, t)
     if t > 0.9 then
-      textCenter(img, "THIS PLUGIN DID NOT EXIST", 24, 1, C.dim)
+      textCenter(img, "这个插件本不存在", 24, 1, C.dim)
     end
     if t > 1.4 then
       -- countdown 3 -> 2 -> 1, one step every 0.7 s
@@ -658,7 +717,7 @@ local function sceneBomb(img, t)
     -- intro text after the blast
     if t > 4.3 then
       local v = t - 4.3
-      textCenter(img, typed("A PLUGIN BETWEEN", v, 0.5), 40, 1, C.dim)
+      textCenter(img, typed("一个架在", v, 0.5), 40, 1, C.dim)
       local a = typed("OPENCODE", v - 0.4, 0.5)
       local b = typed("ASEPRITE", v - 0.8, 0.5)
       text(img, a, 34, 60, 2, C.cyan)
@@ -667,7 +726,7 @@ local function sceneBomb(img, t)
     end
     if t > 6.2 then
       local v = t - 6.2
-      local chips = { { "NATURAL LANGUAGE", C.text }, { "VISION LLM", C.cyan }, { "PIXEL ART", C.purple } }
+      local chips = { { "自然语言", C.text }, { "视觉 LLM", C.cyan }, { "像素画", C.purple } }
       local total = 0
       for _, ch in ipairs(chips) do total = total + textWidth(ch[1], 1) + 18 end
       local cx = math.floor((W - total) / 2)
@@ -685,7 +744,7 @@ local function sceneBomb(img, t)
       end
     end
     if t > 8.2 then
-      textCenter(img, "FULL ASEPRITE LUA API", 140, 1, C.dim)
+      textCenter(img, "完整 ASEPRITE LUA API", 140, 1, C.dim)
     end
   end
 end
@@ -704,19 +763,19 @@ local function sceneLimits(img, t)
     local lw = 156
     rect(img, 4, 12, lw, 156, { 14, 16, 24 })
     frameRect(img, 4, 12, lw, 156, C.bg2, 1)
-    ltext("PIXEL ASSETS", 4, lw, 22, 1, C.green)
+    ltext("像素素材", 4, lw, 22, 1, C.green)
     -- left: jelly sprite
     local scl = 4
     local jx = 4 + math.floor((lw - 16 * scl) / 2)
     sprite(img, JELLY, JPAL, jx, 54, scl)
-    ltext("WHAT IT DOES", 4, lw, 132, 1, C.dim)
-    ltext("YES", 4, lw, 146, 2, C.green)
+    ltext("它能做什么", 4, lw, 132, 1, C.dim)
+    ltext("能", 4, lw, 146, 2, C.green)
 
     -- right: photo frame with a big red X
     local rx = 164
     rect(img, rx, 12, 152, 156, { 18, 20, 30 })
     frameRect(img, rx, 12, 152, 156, C.bg2, 1)
-    ltext("PHOTOREAL", rx, 152, 22, 1, C.red)
+    ltext("照片级", rx, 152, 22, 1, C.red)
     -- fake photo
     local px, py, pw, ph = rx + 10, 44, 132, 78
     for y = 0, ph - 1 do
@@ -745,14 +804,14 @@ local function sceneLimits(img, t)
         line(img, math.floor(cx - w / 2), math.floor(cy - h / 2 + i), math.floor(cx + w / 2), math.floor(cy + h / 2 + i), C.red)
         line(img, math.floor(cx + w / 2), math.floor(cy - h / 2 + i), math.floor(cx - w / 2), math.floor(cy + h / 2 + i), C.red)
       end
-      ltext("NOT THIS", rx, 152, 150, 1, C.red)
+      ltext("不是这个", rx, 152, 150, 1, C.red)
     end
   else
     -- alternatives
     local u = t - 5
-    textCenter(img, typed("NEED AN ILLUSTRATION?", u, 0.6), 34, 2, C.white)
+    textCenter(img, typed("需要插画?", u, 0.6), 34, 2, C.white)
     if u > 0.8 then
-      textCenter(img, "THIS PLUGIN DRAWS PIXELS", 58, 1, C.dim)
+      textCenter(img, "本插件只画像素", 58, 1, C.dim)
     end
     local boxes = { "GPT-IMAGE", "SEED", "DOUBAO" }
     local bw, gap = 88, 14
@@ -769,7 +828,7 @@ local function sceneLimits(img, t)
       end
     end
     if u > 2.6 then
-      textCenter(img, "WE STAY IN OUR LANE", 136, 1, C.cyan)
+      textCenter(img, "我们专注本行", 136, 1, C.cyan)
     end
   end
 end
@@ -778,12 +837,12 @@ end
 -- Principle: Clawd writes the pipeline on a blackboard.
 
 local STEPS = {
-  { x = 24, y = 44, w = 64, label = "PROMPT" },
-  { x = 108, y = 44, w = 64, label = "AGENT" },
+  { x = 24, y = 44, w = 64, label = "提示词" },
+  { x = 108, y = 44, w = 64, label = "智能体" },
   { x = 192, y = 44, w = 88, label = "ASEPRITE.RUN" },
   { x = 192, y = 108, w = 88, label = "ASEPRITE" },
   { x = 108, y = 108, w = 64, label = "PNG" },
-  { x = 24, y = 108, w = 64, label = "SELF-CHECK" },
+  { x = 24, y = 108, w = 64, label = "自检" },
 }
 local STEP_AT = { 2.0, 3.4, 4.8, 6.2, 7.6, 9.0 }
 
@@ -799,7 +858,7 @@ local function scenePrinciple(img, t)
   rect(img, 70, 163, 180, 4, C.wood)
 
   -- title
-  textCenter(img, "HOW IT WORKS", 22, 1, { 120, 170, 140 })
+  textCenter(img, "工作原理", 22, 1, { 120, 170, 140 })
 
   -- steps appear one by one
   local written = 0
@@ -848,11 +907,11 @@ local function scenePrinciple(img, t)
     line(img, 40, 106, 40, 74, { 180, 196, 176 })
     line(img, 40, 74, 128, 74, { 180, 196, 176 })
     arrow(img, 128, 74, 140, 66, { 180, 196, 176 }, 3)
-    text(img, "ITERATE", 60, 66, 1, { 160, 186, 158 })
+    text(img, "迭代", 60, 66, 1, { 160, 186, 158 })
   end
 
   if t > 10.5 then
-    textCenter(img, "FULL LUA API / ANY COMMAND", 34, 1, C.cyan)
+    textCenter(img, "完整 LUA API / 任意命令", 34, 1, C.cyan)
   end
 end
 
@@ -894,17 +953,23 @@ local function sceneEnd(img, t)
   -- URL
   if t > 4.2 then
     local u = t - 4.2
-    textCenter(img, typed("OPEN SOURCE", u, 0.5), 40, 2, C.cyan)
+    textCenter(img, typed("开源", u, 0.5), 34, 2, C.cyan)
     local url = "GITHUB.COM/MINECRAFT-DYL/AIPRITE"
     local shown = typed(url, u - 0.4, 1.2)
     local uw = textWidth(url, 1)
     local ux = math.floor((W - uw) / 2)
-    text(img, shown, ux, 84, 1, C.text)
+    text(img, shown, ux, 78, 1, C.text)
     if u > 1.6 and math.floor(t * 3) % 2 == 0 then
-      rect(img, ux + textWidth(shown, 1) + 3, 84, 5, 7, C.cyan)
+      rect(img, ux + textWidth(shown, 1) + 3, 78, 5, 7, C.cyan)
     end
-    if u > 1.8 then
-      textCenter(img, "AI-DRAWN PIXEL ART", 120, 1, C.dim)
+    if u > 1.9 then
+      -- the companion video plugin repo
+      local url2 = "GITHUB.COM/MINECRAFT-DYL/AIPRITE-VIDEO"
+      local shown2 = typed(url2, u - 1.9, 1.2)
+      text(img, shown2, math.floor((W - textWidth(url2, 1)) / 2), 100, 1, C.dim)
+      if u > 3.2 then
+        textCenter(img, "视频也能用 AI 画了", 122, 1, { 120, 170, 140 })
+      end
     end
   end
 

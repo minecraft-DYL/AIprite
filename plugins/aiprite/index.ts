@@ -163,6 +163,7 @@ function luaPrelude(): string {
   const cfg = CFG_DIR.replace(/\\/g, "/").replace(/"/g, '\\"')
   return `AIPRITE_OUTPUT_DIR = "${out}"
 AIPRITE_CONFIG_DIR = "${cfg}"
+AIPRITE_SCRIPT_DIR = "${out}"
 do
   local _getenv = os.getenv
   os.getenv = function(n)
