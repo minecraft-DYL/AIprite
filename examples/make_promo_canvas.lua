@@ -1,14 +1,14 @@
--- AIprite promo v2 — built from the storyboard "aiprite宣传片.canvas".
--- 320x180 @ 15fps, 74 s, 1110 frames.
---   0-6    opening: AI / PRITE mask reveal
---   6-24   origin: ocean + fish writing, drain, Aseprite timeline, motivation
---   24-34  intro: bomb, explosion, what this is
---   34-44  limits: pixels only, where to go for illustrations
---   44-58  workflow: prompt / agent / aseprite.run / self-check / deliver + loop
---   58-66  AIprite-Video: assets + script -> Remotion -> mp4/gif
---   66-74  ending: Dots jumps and leaves, both GitHub URLs
+-- AIprite promo v3 — built from the storyboard "aiprite宣传片.canvas".
+-- 320x180 @ 15fps, 52 s, 780 frames. (Bilibili pacing: every scene 2 s-bar aligned)
+--   0-4    opening: 3 flash cuts of the goods -> logo lands -> tagline -> wipe
+--   4-18   origin: ocean + fish writing, drain, Aseprite timeline, motivation
+--   18-24  intro: bomb, explosion, what this is
+--   24-30  limits: pixels only, where to go for illustrations
+--   30-40  workflow: prompt / agent / aseprite.run / self-check / deliver + loop
+--   40-46  AIprite-Video: assets + script -> Remotion -> mp4/gif
+--   46-52  ending: Dots jumps and leaves, both GitHub URLs
 local dir = os.getenv("AIPRITE_OUTPUT_DIR") or "."
-local W, H, FPS, N = 320, 180, 15, 1110
+local W, H, FPS, N = 320, 180, 15, 780
 local T = 1 / FPS
 
 local C = {
@@ -393,103 +393,6 @@ end
 
 local SPLIT = 160
 
--- text that flips colour pixel-by-pixel across a vertical seam:
--- black letters on the white half, white letters on the black half
-local function splitText(img, str, x, y, scl, seam)
-  local cx = x
-  for i = 1, #str do
-    local g = FONT[str:sub(i, i)]
-    if g then
-      local ry = 0
-      for row in g:gmatch("[^|]+") do
-        for rx = 1, #row do
-          if row:sub(rx, rx) == "#" then
-            local px0 = cx + (rx - 1) * scl
-            local col = (px0 + math.floor(scl / 2) < seam) and C.black or C.white
-            rect(img, px0, y + ry * scl, scl, scl, col)
-          end
-        end
-        ry = ry + 1
-      end
-      cx = cx + 6 * scl
-    end
-  end
-end
-
-local function sceneOpen(img, t)
-  img:clear(rgba(C.bg0))
-  local logoY, scl = 58, 5
-
-  if t < 3.40 then
-    -- split masks in the style of 术曲「歌姫失格」: white on the left (AI),
-    -- black on the right (the R side). Just before the drop both masks flicker.
-    if t >= 0.30 then
-      -- fixed split: white on the left (AI), black on the right (the R side)
-      rect(img, 0, 0, SPLIT, H, C.white)
-      rect(img, SPLIT, 0, W - SPLIT, H, C.bg0)
-      -- the word blinks out for a frame now and then, then vanishes (歌姫失格)
-      local shown = t < 2.93 and math.floor((t - 0.55) / 0.0667) % 7 ~= 3
-      if t >= 0.55 and shown then
-        -- whole word centred on the canvas, flipping colour at the seam
-        splitText(img, "AIPRITE", math.floor((W - textWidth("AIPRITE", scl)) / 2), logoY, scl, SPLIT)
-      end
-      if t >= 2.2 then
-        -- tagline straddles the seam: black letters on the white half, white on the black half
-        local tag = "一个 OpenCode 插件"
-        local tx0 = math.floor((W - textWidth(tag, 1)) / 2)
-        local ccx = tx0
-        for _, code in utf8.codes(tag) do
-          local ch = utf8.char(code)
-          local cw = isCJK(code) and 17 or 6
-          local col = (ccx + cw / 2 < SPLIT) and C.black or C.white
-          text(img, ch, ccx, 122 + (isCJK(code) and 0 or 4), 1, col)
-          ccx = ccx + cw
-        end
-      end
-    end
-  else
-    -- unify: the white half wipes upward, then the logo snaps together
-    local p = clampv((t - 3.40) / 0.55, 0, 1)
-    if p < 1 then
-      -- both halves collapse to black, the whole word snaps together in white
-      rect(img, 0, 0, W, H, C.bg0)
-      text(img, "AIPRITE", math.floor((W - textWidth("AIPRITE", scl)) / 2), logoY, scl, C.white)
-      -- the old white half slides off to the left
-      rect(img, -math.floor(p * SPLIT), 0, SPLIT, H, C.white)
-    elseif t < 4.05 then
-      rect(img, 0, 0, W, H, C.white)
-    else
-      textCenter(img, "AIPRITE", 56, 6, C.white)
-      local u = clampv((t - 4.15) / 0.5, 0, 1)
-      rect(img, 57, 104, math.floor(205 * u), 2, C.cyan)
-      textCenter(img, "用 AI 画像素画", 122, 1, C.dim)
-    end
-  end
-
-  -- water rises at the end, wiping into the ocean scene
-  if t > 5.35 then
-    local p = clampv((t - 5.35) / 0.65, 0, 1)
-    local top = math.floor(H - p * H)
-    for y = top, H - 1 do
-      local c = lerp(C.waterTop, C.waterBot, (y - top) / math.max(1, H - top))
-      for x = 0, W - 1 do img:drawPixel(x, y, rgba(c)) end
-    end
-    rect(img, 0, top, W, 2, C.cyan)
-  end
-end
-
--- ---------------------------------------------------------------- scene 2 ----
--- Origin: ocean + fish -> drain -> Aseprite timeline -> motivation.
-
-local MILESTONES = {
-  { year = "2001", label = "诞生", pos = 0.07 },
-  { year = "2015", label = "开源", pos = 0.25 },
-  { year = "2017", label = "Transformer", pos = 0.43 },
-  { year = "2020", label = "扩展", pos = 0.61 },
-  { year = "2023", label = "LLM 写码", pos = 0.79 },
-  { year = "2026", label = "AIPRITE", pos = 0.96 },
-}
-
 -- pixel-art fish, facing right; two frames so the tail flicks
 local FPAL = {
   f = { 226, 118, 52 },  -- fins
@@ -527,6 +430,84 @@ local FISH_B = {
   "......................",
 }
 
+local function sceneOpen(img, t)
+  img:clear(rgba(C.bg0))
+  -- Bilibili hook: 0-0.3 black, 0.3-1.2 three 0.3 s flash cuts of the goods,
+  -- 1.2-1.45 impact flash, then the logo lands + tagline, wipe at 3.5.
+  if t < 1.2 then
+    if t >= 0.3 then
+      local cut = math.floor((t - 0.3) / 0.3)  -- 0, 1, 2
+      if cut == 0 then
+        -- the sprite AIprite drew
+        img:clear(rgba({ 12, 24, 38 }))
+        sprite(img, FISH_A, FPAL, 95, 42, 5)
+      elseif cut == 1 then
+        -- the editor grid + selection
+        img:clear(rgba(C.bg1))
+        for gy = 0, 9 do
+          for gx = 0, 17 do
+            frameRect(img, 8 + gx * 17, 6 + gy * 17, 17, 17, { 30, 34, 48 }, 1)
+          end
+        end
+        frameRect(img, 59, 40, 51, 51, C.cyan, 1)
+        sprite(img, FISH_B, FPAL, 70, 51, 2)
+      else
+        -- the rendered clip with a play button
+        img:clear(rgba({ 10, 12, 18 }))
+        rect(img, 88, 46, 144, 88, { 16, 19, 28 })
+        frameRect(img, 88, 46, 144, 88, { 90, 100, 130 }, 1)
+        disc(img, 160, 90, 15, { 0, 0, 0 })
+        ring(img, 160, 90, 14, C.white)
+        for dy2 = -5, 5 do
+          local w2 = 6 - math.abs(dy2)
+          rect(img, 159, 90 + dy2, w2, 1, C.white)
+        end
+      end
+      -- hard scanlines for the flash-cut feel
+      for y = 1, H - 1, 3 do
+        for x = 0, W - 1 do img:drawPixel(x, y, rgba({ 0, 0, 0 }, 46)) end
+      end
+      frameRect(img, 0, 0, W, H, { 40, 46, 66 }, 1)
+    end
+  elseif t < 1.45 then
+    rect(img, 0, 0, W, H, C.white)
+  else
+    -- logo drops in and settles
+    local land = clampv((t - 1.45) / 0.15, 0, 1)
+    local oy = math.floor((1 - land) * 5)
+    textCenter(img, "AIPRITE", 36 + oy, 5, C.white)
+    if t > 1.75 then
+      rect(img, 58, 82, math.floor(205 * clampv((t - 1.75) / 0.35, 0, 1)), 2, C.cyan)
+    end
+    if t > 2.1 then
+      textCenter(img, "AI 画像素画 · 开源插件", 96, 1, C.dim)
+    end
+    if t > 2.5 then
+      textCenter(img, "完整 LUA API", 118, 1, { 120, 170, 140 })
+    end
+  end
+
+  -- wipe into the ocean
+  if t > 3.5 then
+    local p = clampv((t - 3.5) / 0.5, 0, 1)
+    local edge = math.floor(H * p)
+    rect(img, 0, 0, W, edge, C.bg0)
+    rect(img, 0, edge, W, 2, C.cyan)
+  end
+end
+
+-- ---------------------------------------------------------------- scene 2 ----
+-- Origin: ocean + fish -> drain -> Aseprite timeline -> motivation.
+
+local MILESTONES = {
+  { year = "2001", label = "诞生", pos = 0.07 },
+  { year = "2015", label = "开源", pos = 0.25 },
+  { year = "2017", label = "Transformer", pos = 0.43 },
+  { year = "2020", label = "扩展", pos = 0.61 },
+  { year = "2023", label = "LLM 写码", pos = 0.79 },
+  { year = "2026", label = "AIPRITE", pos = 0.96 },
+}
+
 -- flat silhouette, offset behind the fish for a drop shadow
 local FISH_SHADOW = {
   f = { 6, 18, 28 }, d = { 6, 18, 28 }, o = { 6, 18, 28 }, l = { 6, 18, 28 },
@@ -556,7 +537,7 @@ local function drawTailCaption(img, tailX, tint)
 end
 
 local function sceneOrigin(img, t)
-  if t < 7 then
+  if t < 5 then
     -- ---------------- ocean ----------------
     img:drawImage(oceanGrad)
     -- light shafts: narrow and soft, 2px core + 1px edge
@@ -613,15 +594,15 @@ local function sceneOrigin(img, t)
       end
     end
     -- fish: it swims in and writes the caption with its tail
-    local W0, W1 = 1.0, 5.2
+    local W0, W1 = 0.8, 3.8
     local fx, fy
     if t < W0 then
       fx = -96 + (t / W0) * 176              -- swim in
     elseif t < W1 then
-      fx = 80 + ((t - W0) / (W1 - W0)) * 172 -- steady writing pace
+      fx = 80 + ((t - W0) / (W1 - W0)) * 156 -- steady writing pace
     else
       local k = t - W1
-      fx = 252 + k * k * 300                 -- dash off
+      fx = 236 + k * k * 300                 -- dash off
     end
     fy = 114 + math.sin(t * 1.7) * 5
 
@@ -646,55 +627,55 @@ local function sceneOrigin(img, t)
       local by = fy + 12 - math.floor(ph * 26)
       disc(img, bx, by, i % 2 == 0 and 1 or 0, { 150, 216, 240 })
     end
-  elseif t < 7.6 then
+  elseif t < 6 then
     -- ---------------- drain ----------------
     img:drawImage(oceanGrad)
-    local p = (t - 7) / 0.6
+    local p = (t - 5) / 1.0
     local waterline = math.floor(p * H)
     rect(img, 0, 0, W, waterline, C.bg0)
     rect(img, 0, waterline, W, 2, C.cyan)
     if waterline > 4 then
       rect(img, 0, waterline - 4, W, 2, { 60, 140, 180 })
     end
-  elseif t < 13 then
+  elseif t < 10 then
     -- ---------------- timeline ----------------
     img:clear(rgba(C.bg0))
-    local u = t - 7.6
+    local u = t - 6
     textCenter(img, "ASEPRITE 与插件的时间线", 24, 1, C.dim)
-    local p = clampv(u / 4.2, 0, 1)
+    local p = clampv(u / 3.2, 0, 1)
     local x0, x1 = 26, 294
     local lx = math.floor(x0 + (x1 - x0) * p)
     rect(img, x0, 104, lx - x0, 2, C.text)
     for mi, m in ipairs(MILESTONES) do
       local mx = math.floor(x0 + (x1 - x0) * m.pos)
       if p >= m.pos then
-        local age = (p - m.pos) * 4.2
-        local r = age < 0.25 and 5 or 3
-        disc(img, mx, 105, r, age < 0.25 and C.cyan or C.white)
-        text(img, m.year, mx - math.floor(textWidth(m.year, 2) / 2), 78, 2, age < 0.25 and C.cyan or C.white)
+        local age = (p - m.pos) * 3.2
+        local r = age < 0.2 and 5 or 3
+        disc(img, mx, 105, r, age < 0.2 and C.cyan or C.white)
+        text(img, m.year, mx - math.floor(textWidth(m.year, 2) / 2), 78, 2, age < 0.2 and C.cyan or C.white)
         -- stagger labels on two rows so neighbouring ones never collide
         local ly = (mi % 2 == 1) and 116 or 129
         text(img, m.label, mx - math.floor(textWidth(m.label, 1) / 2), ly, 1, C.text)
       end
     end
-    if u > 4.4 then
+    if u > 3.0 then
       textCenter(img, "但那时还没有人做像AIprite一样的插件", 146, 1, C.dim)
     end
   else
     -- ---------------- motivation ----------------
     img:clear(rgba(C.bg0))
-    local u = t - 13
-    if u < 1.7 then
-      textCenter(img, typed("没有人做", u, 0.6), 64, 1, C.dim)
-      textCenter(img, typed("那就自己动手", u - 0.5, 0.8), 92, 2, C.white)
-    elseif u < 3.3 then
-      local v = u - 1.7
-      textCenter(img, typed("所以我们做了", v, 0.7), 92, 2, C.cyan)
+    local u = t - 10
+    if u < 1.4 then
+      textCenter(img, typed("没有人做", u, 0.4), 64, 1, C.dim)
+      textCenter(img, typed("那就自己动手", u - 0.4, 0.6), 92, 2, C.white)
+    elseif u < 2.2 then
+      local v = u - 1.4
+      textCenter(img, typed("所以我们做了", v, 0.5), 92, 2, C.cyan)
     else
-      local v = u - 3.3
-      textCenter(img, typed("没有别的插件", v, 0.6), 40, 3, C.white)
-      textCenter(img, typed("能做到这些", v - 0.5, 0.5), 92, 3, C.white)
-      if v > 1.0 then textCenter(img, "直到现在。", 148, 2, C.cyan) end
+      local v = u - 2.2
+      textCenter(img, typed("没有别的插件", v, 0.45), 40, 3, C.white)
+      textCenter(img, typed("能做到这些", v - 0.4, 0.4), 92, 3, C.white)
+      if v > 0.8 then textCenter(img, "直到现在。", 148, 2, C.cyan) end
     end
   end
 end
@@ -737,21 +718,21 @@ end
 
 local function sceneBomb(img, t)
   img:clear(rgba(C.bg0))
-  local boomT = 3.5
+  local boomT = 2.7
 
   if t < boomT then
     -- drop with a small bounce
-    local p = clampv(t / 0.7, 0, 1)
+    local p = clampv(t / 0.5, 0, 1)
     local cy = math.floor(-30 + (122 + 30) * (1 - (1 - p) ^ 2))
-    if t > 0.7 then cy = 122 - math.floor(math.abs(math.sin((t - 0.7) * 8)) * 4 * math.exp(-(t - 0.7) * 4)) end
+    if t > 0.5 then cy = 122 - math.floor(math.abs(math.sin((t - 0.5) * 8)) * 4 * math.exp(-(t - 0.5) * 5)) end
     -- fuse jitter
-    local shake = math.floor(clampv((t - 0.8) / 2.5, 0, 1) * 3)
+    local shake = math.floor(clampv((t - 0.6) / 1.8, 0, 1) * 3)
     local dx = 0
-    if t > 0.8 then dx = math.floor(math.sin(t * 40) * shake) end
+    if t > 0.6 then dx = math.floor(math.sin(t * 40) * shake) end
     drawBomb(img, 160 + dx, cy, t)
-    if t > 1.4 then
-      -- countdown 3 -> 2 -> 1, one step every 0.7 s
-      local remain = 3 - math.floor((t - 1.4) / 0.7)
+    if t > 1.0 then
+      -- countdown 3 -> 2 -> 1, one step every 0.5 s
+      local remain = 3 - math.floor((t - 1.0) / 0.5)
       if remain < 1 then remain = 1 end
       textCenter(img, tostring(remain), 150, 2, C.red)
     end
@@ -762,14 +743,14 @@ local function sceneBomb(img, t)
       rect(img, 0, 0, W, H, C.white)
     else
       img:clear(rgba(C.bg0))
-      local e = clampv(u / 0.9, 0, 1)
+      local e = clampv(u / 0.7, 0, 1)
       if e < 1 then
         local r = math.floor(e * 150)
         ring(img, 160, 96, r, C.orange)
         ring(img, 160, 96, math.max(0, r - 12), C.yellow)
       end
-      if u < 0.5 then
-        disc(img, 160, 96, math.floor((0.5 - u) * 60), C.white)
+      if u < 0.4 then
+        disc(img, 160, 96, math.floor((0.4 - u) * 75), C.white)
       end
       -- debris
       for i = 1, 26 do
@@ -783,23 +764,23 @@ local function sceneBomb(img, t)
     end
 
     -- intro text after the blast
-    if t > 4.3 then
-      local v = t - 4.3
-      textCenter(img, typed("一个架在", v, 0.5), 40, 1, C.dim)
-      local a = typed("OPENCODE", v - 0.4, 0.5)
-      local b = typed("ASEPRITE", v - 0.8, 0.5)
+    if t > 3.4 then
+      local v = t - 3.4
+      textCenter(img, typed("一个架在", v, 0.35), 40, 1, C.dim)
+      local a = typed("OPENCODE", v - 0.3, 0.3)
+      local b = typed("ASEPRITE", v - 0.6, 0.3)
       text(img, a, 34, 60, 2, C.cyan)
       text(img, "x", 34 + textWidth("OPENCODE", 2) + 10, 60, 2, C.dim)
       text(img, b, 34 + textWidth("OPENCODE", 2) + 34, 60, 2, C.purple)
     end
-    if t > 6.2 then
-      local v = t - 6.2
+    if t > 4.9 then
+      local v = t - 4.9
       local chips = { { "自然语言", C.text }, { "视觉 LLM", C.cyan }, { "像素画", C.purple } }
       local total = 0
       for _, ch in ipairs(chips) do total = total + textWidth(ch[1], 1) + 18 end
       local cx = math.floor((W - total) / 2)
       for i, ch in ipairs(chips) do
-        local appear = clampv((v - (i - 1) * 0.35) / 0.4, 0, 1)
+        local appear = clampv((v - (i - 1) * 0.25) / 0.3, 0, 1)
         if appear > 0 then
           frameRect(img, cx, 102, textWidth(ch[1], 1) + 10, 19, C.dim, 1)
           textInBox(img, ch[1], cx, 102, textWidth(ch[1], 1) + 10, 19, 1, ch[2])
@@ -811,7 +792,7 @@ local function sceneBomb(img, t)
         end
       end
     end
-    if t > 8.2 then
+    if t > 5.4 then
       textCenter(img, "完整 ASEPRITE LUA API", 140, 1, C.dim)
     end
   end
@@ -826,7 +807,7 @@ local function sceneLimits(img, t)
   local function ltext(str, x0, w, y, scale, c, a)
     text(img, str, x0 + math.floor((w - textWidth(str, scale)) / 2), y, scale, c, a)
   end
-  if t < 5 then
+  if t < 3 then
     -- split panels
     local lw = 156
     rect(img, 4, 12, lw, 156, { 14, 16, 24 })
@@ -861,8 +842,8 @@ local function sceneLimits(img, t)
     ltext("1024 x 1024", rx, 152, 130, 1, C.dim)
 
     -- X stamp
-    if t > 2.2 then
-      local p = clampv((t - 2.2) / 0.25, 0, 1)
+    if t > 1.4 then
+      local p = clampv((t - 1.4) / 0.2, 0, 1)
       local sc = 1 + (1 - p) * 2
       local x0, y0 = px + 22, py + 8
       local w = math.floor((pw - 44) * sc)
@@ -876,9 +857,9 @@ local function sceneLimits(img, t)
     end
   else
     -- alternatives
-    local u = t - 5
-    textCenter(img, typed("需要插画?", u, 0.6), 28, 2, C.white)
-    if u > 0.8 then
+    local u = t - 3
+    textCenter(img, typed("需要插画?", u, 0.4), 28, 2, C.white)
+    if u > 0.5 then
       textCenter(img, "本插件只画像素", 66, 1, C.dim)
     end
     local boxes = { "GPT-IMAGE", "SEED", "DOUBAO" }
@@ -886,7 +867,7 @@ local function sceneLimits(img, t)
     local total = bw * 3 + gap * 2
     local bx = math.floor((W - total) / 2)
     for i, name in ipairs(boxes) do
-      local appear = clampv((u - 1.0 - (i - 1) * 0.25) / 0.3, 0, 1)
+      local appear = clampv((u - 0.7 - (i - 1) * 0.2) / 0.25, 0, 1)
       if appear > 0 then
         local x = bx + (i - 1) * (bw + gap)
         local y = 94 + math.floor((1 - appear) * 10)
@@ -895,7 +876,7 @@ local function sceneLimits(img, t)
         arrow(img, W / 2, 86, x + bw / 2, y - 4, C.dim, 3)
       end
     end
-    if u > 2.6 then
+    if u > 1.8 then
       textCenter(img, "我们专注本行", 136, 1, C.cyan)
     end
   end
@@ -905,11 +886,11 @@ end
 -- Workflow: the loop the agent actually runs (prompt -> code -> render -> check).
 
 local FLOW = {
-  { x = 24,  y = 50,  w = 64, label = "提示词",       at = 1.6 },
-  { x = 104, y = 50,  w = 64, label = "智能体",       at = 2.8 },
-  { x = 184, y = 50,  w = 88, label = "ASEPRITE.RUN", at = 4.0 },
-  { x = 196, y = 104, w = 64, label = "自检",         at = 5.2 },
-  { x = 104, y = 104, w = 64, label = "交付",         at = 6.4 },
+  { x = 24,  y = 50,  w = 64, label = "提示词",       at = 0.9 },
+  { x = 104, y = 50,  w = 64, label = "智能体",       at = 1.8 },
+  { x = 184, y = 50,  w = 88, label = "ASEPRITE.RUN", at = 2.7 },
+  { x = 196, y = 104, w = 64, label = "自检",         at = 3.6 },
+  { x = 104, y = 104, w = 64, label = "交付",         at = 4.5 },
 }
 local CHALK = { 180, 196, 176 }
 
@@ -968,14 +949,14 @@ local function sceneFlow(img, t)
   end
 
   -- the five boxes, chalk-drawn one by one
-  local passed = t > 9.4
+  local passed = t > 7.4
   for i, s in ipairs(FLOW) do
     local age = t - s.at
     if age > 0 then
       local isDeliver = (i == 5)
       local col = (isDeliver and passed) and C.green or { 226, 236, 220 }
-      chalkBox(img, s.x, s.y, s.w, 22, age / 0.35, col)
-      local lbl = typed(s.label, age - 0.15, 0.3)
+      chalkBox(img, s.x, s.y, s.w, 22, age / 0.25, col)
+      local lbl = typed(s.label, age - 0.1, 0.25)
       -- centre against the full label so typewriting never shifts it sideways
       local tx = s.x + math.floor((s.w - textWidth(s.label, 1)) / 2)
       local ty = s.y + 3 + (anyCJK(s.label) and 0 or 4)
@@ -985,7 +966,7 @@ local function sceneFlow(img, t)
 
   -- arrows
   local function arrowAt(idx, x0, y0, x1, y1)
-    if t >= FLOW[idx].at + 0.3 then
+    if t >= FLOW[idx].at + 0.25 then
       arrow(img, x0, y0, x1, y1, CHALK, 3)
     end
   end
@@ -995,7 +976,7 @@ local function sceneFlow(img, t)
   arrowAt(5, 194, 115, 170, 115)
 
   -- feedback loop: check -> rewrite code -> re-run
-  local lp = clampv((t - 7.9) / 1.4, 0, 1)
+  local lp = clampv((t - 6.0) / 1.0, 0, 1)
   if lp > 0 then
     local total = 0
     for i = 1, #LOOP_PTS - 1 do
@@ -1044,12 +1025,12 @@ local function sceneVideo(img, t)
   -- title
   textCenter(img, "AIPRITE-VIDEO", 12, 2, C.white)
   local tw = textWidth("AIPRITE-VIDEO", 2)
-  rect(img, math.floor((W - tw) / 2), 31, math.floor(tw * clampv((t - 0.2) / 0.8, 0, 1)), 1, C.purple)
+  rect(img, math.floor((W - tw) / 2), 31, math.floor(tw * clampv((t - 0.15) / 0.6, 0, 1)), 1, C.purple)
 
   local cards = {
-    { x = 20,  label = "素材",   at = 0.6 },
-    { x = 118, label = "时间轴", at = 2.2 },
-    { x = 216, label = "成片",   at = 3.8 },
+    { x = 20,  label = "素材",   at = 0.5 },
+    { x = 118, label = "时间轴", at = 1.5 },
+    { x = 216, label = "成片",   at = 2.5 },
   }
   local cw, ch, cy = 84, 96, 40
 
@@ -1099,7 +1080,7 @@ local function sceneVideo(img, t)
           local w2 = 6 - math.abs(dy2)
           rect(img, pcx - 1, pcy + dy2, w2, 1, C.white)
         end
-        local pb = clampv((t - 4.6) / 2.2, 0, 1)
+        local pb = clampv((t - 3.4) / 1.4, 0, 1)
         rect(img, fx0, fy0 + fh + 5, fw, 2, { 40, 46, 66 })
         rect(img, fx0, fy0 + fh + 5, math.floor(fw * pb), 2, C.purple)
       end
@@ -1112,11 +1093,11 @@ local function sceneVideo(img, t)
     end
   end
 
-  if t > 4.6 then
+  if t > 3.2 then
     textCenter(img, "画好的素材，直接变成视频", 146, 1, { 170, 200, 220 })
   end
-  if t > 6.2 then
-    local u = clampv((t - 6.2) / 0.4, 0, 1)
+  if t > 4.4 then
+    local u = clampv((t - 4.4) / 0.4, 0, 1)
     rect(img, math.floor((W - 170) / 2), 140, math.floor(170 * u), 1, C.purple)
   end
 end
@@ -1157,23 +1138,23 @@ local function sceneEnd(img, t)
   end
 
   -- URL
-  if t > 2.9 then
-    local u = t - 2.9
-    textCenter(img, typed("开源", u, 0.5), 34, 2, C.cyan)
+  if t > 2.2 then
+    local u = t - 2.2
+    textCenter(img, typed("开源", u, 0.35), 34, 2, C.cyan)
     local url = "GITHUB.COM/MINECRAFT-DYL/AIPRITE"
-    local shown = typed(url, u - 0.4, 1.0)
+    local shown = typed(url, u - 0.3, 0.7)
     local uw = textWidth(url, 1)
     local ux = math.floor((W - uw) / 2)
     text(img, shown, ux, 78, 1, C.text)
-    if u > 1.4 and math.floor(t * 3) % 2 == 0 then
+    if u > 1.1 and math.floor(t * 3) % 2 == 0 then
       rect(img, ux + textWidth(shown, 1) + 3, 78, 5, 7, C.cyan)
     end
-    if u > 1.6 then
+    if u > 0.9 then
       -- the companion video plugin repo
       local url2 = "GITHUB.COM/MINECRAFT-DYL/AIPRITE-VIDEO"
-      local shown2 = typed(url2, u - 1.6, 1.0)
+      local shown2 = typed(url2, u - 0.9, 0.7)
       text(img, shown2, math.floor((W - textWidth(url2, 1)) / 2), 100, 1, C.dim)
-      if u > 2.9 then
+      if u > 1.9 then
         textCenter(img, "视频也能用 AI 画了", 122, 1, { 120, 170, 140 })
       end
     end
@@ -1191,8 +1172,8 @@ end
 
 -- ---------------------------------------------------------------- compositor ----
 
-local SCENE_STARTS = { 91, 361, 511, 661, 871, 991 }
-local SUB_CUTS = { 196, 205, 286, 413, 548, 586 }
+local SCENE_STARTS = { 60, 270, 360, 450, 600, 690 }   -- 4/18/24/30/40/46 s
+local SUB_CUTS = { 136, 151, 211, 311, 398, 406 }      -- drain / timeline / motive / boom / X-stamp / alternatives
 
 local canvas = Image(W, H, ColorMode.RGB)
 local splitSrc = Image(W, H, ColorMode.RGB)
@@ -1269,20 +1250,20 @@ for f = 1, N do
   end
   local img = layer:cel(f).image
   local t = (f - 1) / FPS
-  if t < 6 then
+  if t < 4 then
     sceneOpen(canvas, t)
+  elseif t < 18 then
+    sceneOrigin(canvas, t - 4)
   elseif t < 24 then
-    sceneOrigin(canvas, t - 6)
-  elseif t < 34 then
-    sceneBomb(canvas, t - 24)
-  elseif t < 44 then
-    sceneLimits(canvas, t - 34)
-  elseif t < 58 then
-    sceneFlow(canvas, t - 44)
-  elseif t < 66 then
-    sceneVideo(canvas, t - 58)
+    sceneBomb(canvas, t - 18)
+  elseif t < 30 then
+    sceneLimits(canvas, t - 24)
+  elseif t < 40 then
+    sceneFlow(canvas, t - 30)
+  elseif t < 46 then
+    sceneVideo(canvas, t - 40)
   else
-    sceneEnd(canvas, t - 66)
+    sceneEnd(canvas, t - 46)
   end
   compose(img, f)
   s.frames[f].duration = T

@@ -1,25 +1,25 @@
-// Soundtrack for the storyboard promo (74 s, A minor, 120 BPM / 2 s bars).
+// Soundtrack for the storyboard promo (52 s, A minor, 120 BPM / 2 s bars).
 // Same mature palette as make_audio.mjs (detuned saw pads, filtered pluck +
 // delay, sub bass), but scored to the seven storyboard acts:
-//   0-6     opening reveal        sparse pads, single plucks, riser -> impact
-//   6-13    ocean                 underwater pad, slow arp, bubbles, no drums
-//   13-13.6 drain                 descending sweep + noise fall
-//   13.6-19 timeline              8th pulses, tick hats, milestone blips
-//   19-24   motivation            drums lift, chord stabs, riser
-//   24-27.5 bomb                   drone, fuse hiss, heartbeat, clock, gap
-//   27.5    explosion             sub drop + noise burst + long tail
-//   28.5-34 what it is            warm pad, light arp
-//   34-39   limits                stamp hits, dissonant stabs, ticks
-//   39-44   alternatives          bright plucks
-//   44-58   workflow              lo-fi chalk ticks, steady build
-//   58-66   AIprite-Video         playful mechanical groove, shutter clicks
-//   66-74   ending                boing, footsteps, final chord, fade
+//   0-4     opening hook          flash-cut ticks, riser -> impact, logo pad
+//   4-9     ocean                 underwater pad, slow arp, bubbles, no drums
+//   9-10    drain                 descending sweep + noise fall
+//   10-14   timeline              8th pulses, tick hats, milestone blips
+//   14-18   motivation            drums lift, chord stabs, riser
+//   18-20.7 bomb                   drone, fuse hiss, heartbeat, clock, gap
+//   20.7    explosion             sub drop + noise burst + long tail
+//   21.6-24 what it is            warm pad, light arp
+//   24-27   limits                stamp hits, dissonant stabs, ticks
+//   27-30   alternatives          bright plucks
+//   30-40   workflow              lo-fi chalk ticks, steady build
+//   40-46   AIprite-Video         playful mechanical groove, shutter clicks
+//   46-52   ending                boing, footsteps, final chord, fade
 // Pure JS, no dependencies.
 //   node examples/make_promo_canvas_audio.mjs <out.wav>
 import { writeFileSync } from "node:fs"
 
 const SR = 44100
-const DUR = 74
+const DUR = 52
 const N = Math.floor(SR * DUR)
 const buf = new Float32Array(N) // dry bus
 const send = new Float32Array(N) // delay send bus
@@ -373,28 +373,33 @@ const chordAt = (t) => PROG[Math.floor(t / 2) % 4]
 // ---------------------------------------------------------------- score ----
 // All storyboard timings in one place.
 const T = {
-  open: 0, ocean: 6, drain: 13, timeline: 13.6, motive: 19, bomb: 24,
-  gap: 27.3, boom: 27.5, intro: 28.5, limits: 34, alts: 39, board: 44,
-  video: 58, end: 66, out: 74,
+  open: 0, ocean: 4, drain: 9, timeline: 10, motive: 14, bomb: 18,
+  gap: 20.48, boom: 20.7, intro: 21.6, limits: 24, alts: 27, board: 30,
+  video: 40, end: 46, out: 52,
 }
-const MILESTONES = [13.89, 14.65, 15.41, 16.16, 16.92, 17.63]
-const CHALK = [45.6, 46.8, 48.0, 49.2, 50.4, 52.0, 54.4]
-const STEPS_AT = [35.5, 37.0]
+const MILESTONES = [10.3, 10.85, 11.4, 11.95, 12.5, 13.1]
+const CHALK = [31.4, 32.4, 33.4, 34.4, 35.4, 36.8, 38.4]
+const STEPS_AT = [25.5, 27.0]
 
-// ---- opening 0-6: sparse pads building, single plucks ----
-pad(0, 2.0, CHORDS.Am9.tones[0], 0.035, 480, 0.6, 0.8)
-pad(2, 2.0, CHORDS.Fmaj7.tones[0], 0.04, 560, 0.4, 0.6)
-pad(4, 2.0, CHORDS.Cmaj7.tones[0], 0.045, 640, 0.3, 0.5)
-pluck(0.8, 0.5, midi(69), 0.06)
-pluck(2.8, 0.5, midi(72), 0.065)
-pluck(4.6, 0.7, midi(76), 0.075)
-for (let i = 0; i < 8; i++) tick(4.0 + i * 0.25, 0.014 + i * 0.002)
-riser(5.0, 1.0, 0.1)
-whoosh(T.open + 6 - 0.12, 0.13)
-impact(6.0, 0.5)
+// ---- opening 0-4: hook! flash-cut ticks, logo impact, quick pad ----
+for (let i = 0; i < 3; i++) {
+  tick(0.3 + i * 0.3, 0.05, 3200)
+  noiseHit(0.3 + i * 0.3, 0.05, 0.07, 90, 5000)
+}
+riser(0.4, 0.8, 0.1)
+impact(1.2, 0.5)
+pad(1.3, 2.0, CHORDS.Am9.tones[0], 0.045, 640, 0.2, 0.5)
+pad(1.3, 2.0, CHORDS.Am9.tones[1], 0.03, 720, 0.3, 0.5)
+pluck(1.6, 0.4, midi(76), 0.07)
+pluck(2.1, 0.4, midi(81), 0.065)
+pluck(2.6, 0.8, midi(84), 0.07)
+for (let i = 0; i < 6; i++) tick(1.5 + i * 0.25, 0.016 + i * 0.002)
+riser(3.2, 0.7, 0.1)
+whoosh(T.ocean - 0.12, 0.13)
+impact(T.ocean, 0.5)
 
-// ---- ocean 6-13: underwater, no drums ----
-for (let b = 0; b < 3.5; b++) {
+// ---- ocean 4-9: underwater, no drums ----
+for (let b = 0; b < 2.5; b++) {
   const t0 = T.ocean + b * 2
   const ch = chordAt(t0)
   for (const f of ch.tones) pad(t0, 1.9, f, 0.042, 620, 0.5, 0.7)
@@ -403,31 +408,29 @@ for (let b = 0; b < 3.5; b++) {
     pluck(t0 + q * 0.5, 0.4, ch.tones[q % 4] * (q >= 2 ? 2 : 1), 0.028, 0.9)
   }
 }
-drone(6, 7, midi(33), 0.05)
-for (const t of [6.5, 7.4, 8.3, 9.1, 9.9, 10.7, 11.6, 12.3]) {
+drone(4, 4.5, midi(33), 0.05)
+for (const t of [4.5, 5.3, 6.1, 6.9, 7.6, 8.3]) {
   bubble(t + Math.random() * 0.2, 0.035 + Math.random() * 0.02)
 }
 
-// ---- drain 13-13.6 ----
-sweepDown(13.0, 0.6, 0.2)
-whoosh(12.95, 0.1)
+// ---- drain 9-10 ----
+sweepDown(9.0, 0.7, 0.2)
+whoosh(8.95, 0.1)
 
-// ---- timeline 13.6-19: pulses + milestone blips, building ----
-for (let b = 0; b < 3; b++) {
-  const t0 = T.timeline + 0.4 + b * 2 // align to 14 / 16 / 18
+// ---- timeline 10-14: pulses + milestone blips, building ----
+for (let b = 0; b < 2; b++) {
+  const t0 = T.timeline + 0.4 + b * 2 // align to 10.4 / 12.4
   const ch = chordAt(t0)
   for (const f of ch.tones) pad(t0, 1.9, f, 0.03, 700, 0.4, 0.5)
   const amp = 0.1 + b * 0.04
   for (let e = 0; e < 8; e++) bass(t0 + e * 0.25, 0.18, ch.root, e % 2 === 0 ? amp : amp * 0.6)
-  const div = b === 2 ? 16 : 8
+  const div = b === 1 ? 16 : 8
   for (let s = 0; s < div; s++) {
     noiseHit(t0 + (s * 2) / div, 0.03, s % 2 === 0 ? 0.028 : 0.014, 90, 9500, true)
   }
   if (b >= 1) {
     kick(t0, 0.28)
     kick(t0 + 1.0, 0.26)
-  }
-  if (b === 2) {
     kick(t0 + 0.5, 0.22)
     kick(t0 + 1.5, 0.22)
     clap(t0 + 0.5, 0.08)
@@ -438,12 +441,12 @@ MILESTONES.forEach((t, i) => {
   pluck(t, 0.22, midi([76, 79, 81, 84, 88, 91][i]), 0.05 + i * 0.008, 1.2)
   tick(t, 0.05)
 })
-riser(18.0, 1.0, 0.12)
-whoosh(18.88, 0.12)
-impact(19.0, 0.45)
+riser(13.0, 0.9, 0.12)
+whoosh(13.88, 0.12)
+impact(14.0, 0.45)
 
-// ---- motivation 19-24: full drums, stabs ----
-for (let b = 0; b < 2.5; b++) {
+// ---- motivation 14-18: full drums, stabs ----
+for (let b = 0; b < 2; b++) {
   const t0 = T.motive + b * 2
   const ch = chordAt(t0)
   for (const f of ch.tones) pad(t0, 1.9, f, 0.045, 950, 0.2, 0.4)
@@ -459,36 +462,36 @@ for (let b = 0; b < 2.5; b++) {
   for (const f of ch.tones) pluck(t0, 0.18, f * 2, 0.035, 0.5)
 }
 // short motif
-pluck(19.5, 0.4, midi(76), 0.08)
-pluck(20.0, 0.4, midi(72), 0.08)
-pluck(20.5, 0.9, midi(69), 0.09)
-pluck(21.5, 0.4, midi(74), 0.08)
-pluck(22.0, 1.4, midi(76), 0.09)
-riser(23.0, 1.0, 0.14)
-whoosh(23.88, 0.14)
-impact(24.0, 0.5)
+pluck(14.5, 0.4, midi(76), 0.08)
+pluck(15.0, 0.4, midi(72), 0.08)
+pluck(15.5, 0.7, midi(69), 0.09)
+pluck(16.5, 0.4, midi(74), 0.08)
+pluck(17.0, 0.9, midi(76), 0.09)
+riser(17.0, 0.9, 0.14)
+whoosh(17.88, 0.14)
+impact(18.0, 0.5)
 
-// ---- bomb 24-27.5: tension, hard stop at 27.3 ----
-drone(24.0, 3.3, midi(33), 0.15)
-fuse(24.4, 2.9, 0.03)
+// ---- bomb 18-20.7: tension, hard stop at 20.48 ----
+drone(18.0, 2.5, midi(33), 0.15)
+fuse(18.3, 2.2, 0.03)
 // heartbeat: lub-dub pairs, accelerating
-const HB = [[24.3, 24.62], [25.1, 25.44], [25.85, 26.21], [26.5, 26.88]]
+const HB = [[18.3, 18.62], [19.0, 19.34], [19.65, 19.99], [20.25, 20.6]]
 for (const [a, b] of HB) {
   kick(a, 0.3)
   kick(b, 0.2)
 }
-for (let t = 24.0; t < 27.2; t += 0.5) tick(t, 0.045, 6500)
+for (let t = 18.0; t < 20.4; t += 0.5) tick(t, 0.045, 6500)
 // uneasy high cluster creeping in
-pluck(25.0, 0.3, midi(80), 0.035, 0.4)
-pluck(25.9, 0.3, midi(81), 0.04, 0.4)
-pluck(26.7, 0.3, midi(83), 0.045, 0.4)
-riser(26.5, 0.75, 0.12)
+pluck(19.0, 0.3, midi(80), 0.035, 0.4)
+pluck(19.7, 0.3, midi(81), 0.04, 0.4)
+pluck(20.2, 0.3, midi(83), 0.045, 0.4)
+riser(20.1, 0.5, 0.12)
 
-// ---- explosion 27.5 ----
-explosion(27.5)
+// ---- explosion 20.7 ----
+explosion(20.7)
 
-// ---- intro 28.5-34: warm, medium ----
-for (let b = 0; b < 2.75; b++) {
+// ---- intro 21.6-24: warm, medium ----
+for (let b = 0; b < 2; b++) {
   const t0 = T.intro + b * 2
   const ch = chordAt(t0 + 0.5)
   for (const f of ch.tones) pad(t0, 1.9, f, 0.05, 950, 0.3, 0.5)
@@ -501,27 +504,26 @@ for (let b = 0; b < 2.75; b++) {
     for (let e = 0; e < 8; e++) bass(t0 + e * 0.25, 0.18, ch.root, e % 2 === 0 ? 0.18 : 0.11)
   }
 }
-pluck(29.0, 0.5, midi(72), 0.07)
-pluck(30.0, 0.5, midi(76), 0.07)
-pluck(31.0, 0.5, midi(79), 0.075)
-pluck(32.0, 1.0, midi(81), 0.08)
+pluck(22.0, 0.4, midi(72), 0.07)
+pluck(22.6, 0.4, midi(76), 0.07)
+pluck(23.2, 0.7, midi(79), 0.075)
 
-// ---- limits 34-39: mechanical, stamps ----
-whoosh(33.88, 0.12)
-impact(34.0, 0.4)
-drone(34, 5, midi(38), 0.07)
+// ---- limits 24-27: mechanical, stamps ----
+whoosh(23.88, 0.12)
+impact(24.0, 0.4)
+drone(24, 3, midi(38), 0.07)
 for (const t of STEPS_AT) stamp(t, 0.42)
 // dissonant stabs
-const DISS = [[34.3, 69, 75], [35.0, 70, 76], [36.3, 69, 75], [37.6, 70, 77]]
+const DISS = [[24.3, 69, 75], [24.9, 70, 76], [25.6, 69, 75], [26.4, 70, 77]]
 for (const [t, n1, n2] of DISS) {
   pluck(t, 0.16, midi(n1), 0.055, 0.3)
   pluck(t, 0.16, midi(n2), 0.045, 0.3)
 }
-for (let s = 0; s < 10; s++) tick(34 + s * 0.5, 0.03, 7000)
-for (let e = 0; e < 10; e++) bass(34 + e * 0.5, 0.22, midi(33), 0.14)
+for (let s = 0; s < 6; s++) tick(24 + s * 0.5, 0.03, 7000)
+for (let e = 0; e < 6; e++) bass(24 + e * 0.5, 0.22, midi(33), 0.14)
 
-// ---- alternatives 39-44: brighter ----
-for (let b = 0; b < 2.5; b++) {
+// ---- alternatives 27-30: brighter ----
+for (let b = 0; b < 1.5; b++) {
   const t0 = T.alts + b * 2
   const ch = chordAt(t0 + 0.5)
   for (const f of ch.tones) pad(t0, 1.9, f, 0.045, 1250, 0.2, 0.4)
@@ -530,18 +532,17 @@ for (let b = 0; b < 2.5; b++) {
   kick(t0 + 1.0, 0.22)
   for (let s = 0; s < 8; s++) noiseHit(t0 + (s * 2) / 8, 0.035, s % 2 === 0 ? 0.022 : 0.011, 85, 9500, true)
 }
-pluck(39.5, 0.4, midi(84), 0.06)
-pluck(40.5, 0.4, midi(81), 0.06)
-pluck(41.5, 0.4, midi(79), 0.065)
-pluck(42.5, 1.2, midi(84), 0.07)
+pluck(27.5, 0.4, midi(84), 0.06)
+pluck(28.3, 0.4, midi(81), 0.06)
+pluck(29.1, 0.8, midi(84), 0.07)
 
-// ---- blackboard 44-58: lo-fi chalk, steady build ----
-whoosh(43.88, 0.12)
-impact(44.0, 0.4)
-for (let b = 0; b < 7; b++) {
+// ---- blackboard 30-40: lo-fi chalk, steady build ----
+whoosh(29.88, 0.12)
+impact(30.0, 0.4)
+for (let b = 0; b < 5; b++) {
   const t0 = T.board + b * 2
   const ch = chordAt(t0)
-  const lift = t0 >= 52 ? 1 : 0
+  const lift = t0 >= 36 ? 1 : 0
   for (const f of ch.tones) pad(t0, 1.9, f, 0.042 + lift * 0.008, 720 + lift * 250, 0.3, 0.5)
   // soft chalk plucks on quarters
   for (let q = 0; q < 4; q++) {
@@ -564,12 +565,12 @@ for (const t0 of CHALK) {
   for (let k = 0; k < 3; k++) tick(t0 + k * 0.07, 0.035, 5000)
   noiseHit(t0 + 0.02, 0.1, 0.02, 40, 4500)
 }
-riser(57.0, 1.0, 0.12)
-whoosh(57.88, 0.13)
-impact(58.0, 0.45)
+riser(39.0, 0.9, 0.12)
+whoosh(39.88, 0.13)
+impact(40.0, 0.45)
 
-// ---- AIprite-Video 58-66: playful mechanical groove ----
-for (let b = 0; b < 4; b++) {
+// ---- AIprite-Video 40-46: playful mechanical groove ----
+for (let b = 0; b < 3; b++) {
   const t0 = T.video + b * 2
   const ch = chordAt(t0)
   for (const f of ch.tones) pad(t0, 1.9, f, 0.05, 1200, 0.15, 0.4)
@@ -582,31 +583,31 @@ for (let b = 0; b < 4; b++) {
   for (let e = 0; e < 8; e++) bass(t0 + e * 0.25, 0.16, ch.root, e % 2 === 0 ? 0.17 : 0.1)
 }
 // camera-shutter clicks: one per card
-for (const t of [58.6, 60.4, 62.2]) {
+for (const t of [40.7, 41.9, 43.1]) {
   tick(t, 0.09, 3200)
   noiseHit(t, 0.05, 0.07, 90, 5000)
 }
 // little "render done" chime + riser into the ending
-pluck(64.4, 0.5, midi(84), 0.06, 1.1)
-pluck(64.9, 0.5, midi(88), 0.06, 1.1)
-riser(65.0, 1.0, 0.12)
-whoosh(65.88, 0.13)
-impact(66.0, 0.45)
+pluck(44.4, 0.4, midi(84), 0.06, 1.1)
+pluck(44.9, 0.4, midi(88), 0.06, 1.1)
+riser(45.0, 0.9, 0.12)
+whoosh(45.88, 0.13)
+impact(46.0, 0.45)
 
-// ---- ending 66-74: boing, footsteps, final chord, fade ----
+// ---- ending 46-52: boing, footsteps, final chord, fade ----
 // quiet bed under the boing/steps so the gaps don't read as signal dropouts
-pad(66.6, 3.4, CHORDS.G6.tones[0], 0.02, 900, 0.3, 1.2)
-pad(66.6, 3.4, CHORDS.G6.tones[1] * 2, 0.014, 1100, 0.35, 1.2)
-boing(67.2, 0.2)
-for (const t of [68.5, 68.9, 69.3, 69.7]) step(t, 0.13)
+pad(46.6, 2.4, CHORDS.G6.tones[0], 0.02, 900, 0.3, 1.0)
+pad(46.6, 2.4, CHORDS.G6.tones[1] * 2, 0.014, 1100, 0.35, 1.0)
+boing(47.2, 0.2)
+for (const t of [48.3, 48.7, 49.1, 49.5]) step(t, 0.13)
 // final warm chord + shimmer (brighter tops so the ending doesn't collapse to rumble)
 const fin = CHORDS.Am9
-pad(70.0, 3.4, fin.tones[0], 0.05, 1600, 0.4, 1.8)
-pad(70.0, 3.4, fin.tones[1], 0.045, 1600, 0.5, 1.8)
-pad(70.0, 3.4, fin.tones[2], 0.04, 1600, 0.6, 1.8)
-pad(70.0, 3.4, fin.tones[3] * 2, 0.03, 2000, 0.7, 1.8)
-bass(70.0, 2.8, fin.root, 0.14)
-for (let k = 0; k < 6; k++) pluck(70.6 + k * 0.4, 0.5, midi([88, 84, 81, 88, 91, 84][k]), 0.035, 1.3)
+pad(50.0, 1.6, fin.tones[0], 0.05, 1600, 0.3, 1.2)
+pad(50.0, 1.6, fin.tones[1], 0.045, 1600, 0.4, 1.2)
+pad(50.0, 1.6, fin.tones[2], 0.04, 1600, 0.5, 1.2)
+pad(50.0, 1.6, fin.tones[3] * 2, 0.03, 2000, 0.6, 1.2)
+bass(50.0, 1.4, fin.root, 0.14)
+for (let k = 0; k < 6; k++) pluck(50.4 + k * 0.22, 0.4, midi([88, 84, 81, 88, 91, 84][k]), 0.035, 1.3)
 
 // ---------------------------------------------------------------- delay ----
 
@@ -635,8 +636,8 @@ for (const kt of kicks) {
 
 // brief silence before the explosion lands harder
 {
-  const g0 = Math.floor(27.28 * SR)
-  const g1 = Math.floor(27.5 * SR)
+  const g0 = Math.floor(T.gap * SR)
+  const g1 = Math.floor(T.boom * SR)
   for (let i = g0; i < g1; i++) buf[i] *= (i - g0) / (g1 - g0)
 }
 
@@ -644,7 +645,7 @@ for (let i = 0; i < N; i++) {
   const t = i / SR
   let g = 1
   if (t < 0.08) g = t / 0.08
-  if (t > DUR - 4) g = Math.max(0, (DUR - t) / 4) ** 0.8
+  if (t > DUR - 3) g = Math.max(0, (DUR - t) / 3) ** 0.8
   buf[i] = soft(buf[i]) * g
 }
 

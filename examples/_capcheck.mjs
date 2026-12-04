@@ -36,7 +36,7 @@ function orangeBox(b) {
   return { n, x0: minx, x1: maxx, y0: miny, y1: maxy }
 }
 
-for (const f of [106, 121, 140, 155, 170, 185]) {
+for (const f of [85, 97, 106, 112, 118, 125]) {
   const b = raw(f)
   const cells = captionCells(b)
   const ob = orangeBox(b)
@@ -52,11 +52,11 @@ function inkBox(b, x0, y0, x1, y1, th = 380) {
   return n ? `x${minx}-${maxx} y${miny}-${maxy} (${n}px)` : "none"
 }
 
-console.log("\nboard title 18..32:", inkBox(raw(700), 100, 18, 220, 32, 300))
-console.log("board subtitle 35..48:", inkBox(raw(700), 40, 35, 280, 48, 300))
-console.log("loop label f830:", inkBox(raw(830), 60, 143, 290, 159, 300))
-console.log("deliver tick f830:", inkBox(raw(830), 154, 105, 168, 122, 200))
-console.log("deliver tick f800:", inkBox(raw(800), 154, 105, 168, 122, 200))
-console.log("end 开源 f1050:", inkBox(raw(1050), 100, 30, 220, 68, 300))
-console.log("end url1 f1050:", inkBox(raw(1050), 20, 74, 300, 90, 300))
+console.log("\nboard title 18..32:", inkBox(raw(460), 100, 18, 220, 32, 300))
+console.log("board subtitle 35..48:", inkBox(raw(470), 40, 35, 280, 48, 300))
+console.log("loop label f556:", inkBox(raw(556), 60, 143, 290, 159, 300))
+console.log("deliver tick f565:", inkBox(raw(565), 154, 105, 168, 122, 200))
+console.log("deliver tick f556:", inkBox(raw(556), 154, 105, 168, 122, 200))
+console.log("end 开源 f740:", inkBox(raw(740), 100, 30, 220, 68, 300))
+console.log("end url1 f745:", inkBox(raw(745), 20, 74, 300, 90, 300))
 rmSync(tmp, { recursive: true, force: true })

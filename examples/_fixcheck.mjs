@@ -26,15 +26,15 @@ function check(name, ok, detail) {
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}  ${detail}`)
 }
 
-// 1. bomb title deleted: f390 top band must be empty
+// 1. bomb title deleted: f293 (bomb local 1.5s) top band must be empty
 {
-  const r = ink(raw(390), 30, 12, 290, 40)
+  const r = ink(raw(293), 30, 12, 290, 40)
   check("bomb title removed", r.n === 0, `ink=${r.n}`)
 }
 
-// 2. motivation P1 (f309): dim line y62-80, gap 81-89 empty, big line y90-126
+// 2. motivation P1 (f228): dim line y62-80, gap 81-89 empty, big line y90-126
 {
-  const b = raw(309)
+  const b = raw(228)
   const l1 = ink(b, 20, 60, 300, 82, 260)   // dim colour sums ~300
   const gap = ink(b, 20, 84, 300, 89, 300)
   const l2 = ink(b, 20, 90, 300, 126)
@@ -44,9 +44,9 @@ function check(name, ok, detail) {
   check("P1 line2 present", l2.n > 150, `ink=${l2.n}`)
 }
 
-// 3. motivation P3 (f358): three lines, gaps empty, block centred
+// 3. motivation P3 (f262): three lines, gaps empty, block centred
 {
-  const b = raw(358)
+  const b = raw(262)
   const g1 = ink(b, 10, 89, 310, 91)
   const g2 = ink(b, 10, 141, 310, 147)
   const l1 = ink(b, 10, 40, 310, 88)
@@ -59,26 +59,26 @@ function check(name, ok, detail) {
   check("P3 line3 present", l3.n > 60, `ink=${l3.n}`)
 }
 
-// 4. limits (f625): title y28-60, gap 61-65 empty, dim line y66-82
+// 4. limits (f428): title y28-60, gap 61-65 empty, dim line y66-82
 {
-  const b = raw(625)
+  const b = raw(428)
   const gap = ink(b, 20, 61, 300, 65)
   const dim = ink(b, 20, 66, 300, 82, 260)
   check("limits no overlap", gap.n === 0, `gap ink=${gap.n}`)
   check("limits dim line present", dim.n > 80, `ink=${dim.n}`)
 }
 
-// 5. chips (f465): nothing below the boxes (text stays inside y<=121)
+// 5. chips (f357): nothing below the boxes (text stays inside y<=121)
 //    band tolerates a few px of explosion debris (2x2 particles linger after the boom)
 {
-  const b = raw(465)
+  const b = raw(357)
   const below = ink(b, 30, 123, 300, 132)
   check("chips text inside boxes", below.n <= 8, `below-box ink=${below.n}`)
 }
 
-// 6. play triangle centred (f940/f955/f970): identical bbox, optical centre right of pcx
+// 6. play triangle centred (f661/f670/f679): identical bbox, optical centre right of pcx
 {
-  for (const f of [940, 955, 970]) {
+  for (const f of [661, 670, 679]) {
     const b = raw(f)
     const tri = ink(b, 250, 62, 268, 80, 600)
     if (tri.n === 0) { check(`play tri f${f}`, false, "no ink"); continue }
@@ -88,15 +88,15 @@ function check(name, ok, detail) {
   }
 }
 
-// 7. tagline at 2.2s present (lowercase now rendered)
+// 7. opening tagline present (f36, t=2.33: AI 画像素画 · 开源插件, dim colour)
 {
-  const r = ink(raw(36), 30, 120, 290, 140, 500)
-  check("2s tagline rendered", r.n > 120, `ink=${r.n}`)
+  const r = ink(raw(36), 30, 94, 290, 130, 200)
+  check("opening tagline rendered", r.n > 120, `ink=${r.n}`)
 }
 
-// 8. timeline label TRANSFORMER rendered fully at f262
+// 8. timeline label TRANSFORMER rendered fully at f190
 {
-  const r = ink(raw(262), 100, 112, 190, 130, 380)
+  const r = ink(raw(190), 100, 112, 190, 130, 380)
   check("timeline TRANSFORMER", r.n > 60 && r.x1 - r.x0 > 55, `ink=${r.n} w=${r.x1 - r.x0 + 1}`)
 }
 
