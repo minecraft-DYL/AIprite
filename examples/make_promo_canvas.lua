@@ -1,0 +1,1016 @@
+-- AIprite promo v2 — built from the storyboard "aiprite宣传片.canvas".
+-- 320x180 @ 15fps, 68 s, 1020 frames.
+--   0-6    opening: AI / PRITE mask reveal
+--   6-24   origin: ocean + fish, drain, Aseprite timeline, motivation
+--   24-34  intro: bomb, explosion, what this is
+--   34-44  limits: pixels only, where to go for illustrations
+--   44-58  principle: Clawd writes the pipeline on a blackboard
+--   58-68  ending: Dots jumps and leaves, GitHub URL
+local dir = os.getenv("AIPRITE_OUTPUT_DIR") or "."
+local W, H, FPS, N = 320, 180, 15, 1020
+local T = 1 / FPS
+
+local C = {
+  bg0 = { 8, 9, 14 },
+  bg1 = { 16, 17, 26 },
+  bg2 = { 26, 28, 40 },
+  white = { 255, 255, 255 },
+  black = { 0, 0, 0 },
+  dim = { 92, 96, 116 },
+  text = { 168, 174, 196 },
+  cyan = { 110, 231, 255 },
+  purple = { 192, 132, 252 },
+  green = { 74, 222, 128 },
+  orange = { 245, 158, 66 },
+  yellow = { 250, 220, 100 },
+  red = { 240, 74, 74 },
+  board = { 30, 54, 44 },
+  boardDark = { 20, 38, 31 },
+  wood = { 104, 68, 40 },
+  woodLight = { 146, 98, 58 },
+  waterTop = { 22, 74, 108 },
+  waterBot = { 4, 16, 30 },
+  sand = { 120, 104, 72 },
+}
+
+local function rgba(c, a)
+  return app.pixelColor.rgba(c[1], c[2], c[3], a or 255)
+end
+local function lerp(a, b, p)
+  return { a[1] + (b[1] - a[1]) * p, a[2] + (b[2] - a[2]) * p, a[3] + (b[3] - a[3]) * p }
+end
+local function clampv(v, lo, hi)
+  if v < lo then return lo end
+  if v > hi then return hi end
+  return v
+end
+
+local function rect(img, x0, y0, w, h, c, a)
+  if w <= 0 or h <= 0 then return end
+  local col = rgba(c, a)
+  local x1, y1 = x0 + w - 1, y0 + h - 1
+  if x0 < 0 then x0 = 0 end
+  if y0 < 0 then y0 = 0 end
+  if x1 > W - 1 then x1 = W - 1 end
+  if y1 > H - 1 then y1 = H - 1 end
+  for y = y0, y1 do
+    for x = x0, x1 do img:drawPixel(x, y, col) end
+  end
+end
+
+local function frameRect(img, x, y, w, h, c, t)
+  rect(img, x, y, w, t, c)
+  rect(img, x, y + h - t, w, t, c)
+  rect(img, x, y, t, h, c)
+  rect(img, x + w - t, y, t, h, c)
+end
+
+local function line(img, x0, y0, x1, y1, c, a)
+  local col = rgba(c, a)
+  local dx, dy = math.abs(x1 - x0), math.abs(y1 - y0)
+  local sx = x0 < x1 and 1 or -1
+  local sy = y0 < y1 and 1 or -1
+  local err = dx - dy
+  while true do
+    if x0 >= 0 and x0 < W and y0 >= 0 and y0 < H then img:drawPixel(x0, y0, col) end
+    if x0 == x1 and y0 == y1 then break end
+    local e2 = err * 2
+    if e2 > -dy then err = err - dy; x0 = x0 + sx end
+    if e2 < dx then err = err + dx; y0 = y0 + sy end
+  end
+end
+
+local function disc(img, cx, cy, r, c, a)
+  local col = rgba(c, a)
+  for y = -r, r do
+    for x = -r, r do
+      if x * x + y * y <= r * r then
+        local px, py = cx + x, cy + y
+        if px >= 0 and px < W and py >= 0 and py < H then img:drawPixel(px, py, col) end
+      end
+    end
+  end
+end
+
+local function ring(img, cx, cy, r, c, a)
+  local col = rgba(c, a)
+  local r2 = (r + 0.8) * (r + 0.8)
+  local r1 = (r - 0.8) * (r - 0.8)
+  for y = -r - 1, r + 1 do
+    for x = -r - 1, r + 1 do
+      local d = x * x + y * y
+      if d <= r2 and d >= r1 then
+        local px, py = cx + x, cy + y
+        if px >= 0 and px < W and py >= 0 and py < H then img:drawPixel(px, py, col) end
+      end
+    end
+  end
+end
+
+-- 5x7 bitmap font
+local FONT = {
+  A = ".###.|#...#|#...#|#####|#...#|#...#|#...#",
+  B = "####.|#...#|#...#|####.|#...#|#...#|####.",
+  C = ".####|#....|#....|#....|#....|#....|.####",
+  D = "####.|#...#|#...#|#...#|#...#|#...#|####.",
+  E = "#####|#....|#....|####.|#....|#....|#####",
+  F = "#####|#....|#....|####.|#....|#....|#....",
+  G = ".####|#....|#....|#..##|#...#|#...#|.####",
+  H = "#...#|#...#|#...#|#####|#...#|#...#|#...#",
+  I = "#####|..#..|..#..|..#..|..#..|..#..|#####",
+  J = "....#|....#|....#|....#|#...#|#...#|.###.",
+  K = "#...#|#..#.|#.#..|##...|#.#..|#..#.|#...#",
+  L = "#....|#....|#....|#....|#....|#....|#####",
+  M = "#...#|##.##|#.#.#|#...#|#...#|#...#|#...#",
+  N = "#...#|##..#|#.#.#|#..##|#...#|#...#|#...#",
+  O = ".###.|#...#|#...#|#...#|#...#|#...#|.###.",
+  P = "####.|#...#|#...#|####.|#....|#....|#....",
+  Q = ".###.|#...#|#...#|#...#|#.#.#|#..#.|.##.#",
+  R = "####.|#...#|#...#|####.|#.#..|#..#.|#...#",
+  S = ".####|#....|#....|.###.|....#|....#|####.",
+  T = "#####|..#..|..#..|..#..|..#..|..#..|..#..",
+  U = "#...#|#...#|#...#|#...#|#...#|#...#|.###.",
+  V = "#...#|#...#|#...#|#...#|#...#|.#.#.|..#..",
+  W = "#...#|#...#|#...#|#...#|#.#.#|##.##|#...#",
+  X = "#...#|#...#|.#.#.|..#..|.#.#.|#...#|#...#",
+  Y = "#...#|#...#|.#.#.|..#..|..#..|..#..|..#..",
+  Z = "#####|....#|...#.|..#..|.#...|#....|#####",
+  ["0"] = ".###.|#...#|#..##|#.#.#|##..#|#...#|.###.",
+  ["1"] = "..#..|.##..|..#..|..#..|..#..|..#..|.###.",
+  ["2"] = ".###.|#...#|....#|...#.|..#..|.#...|#####",
+  ["3"] = "#####|...#.|..#..|...#.|....#|#...#|.###.",
+  ["4"] = "...#.|..##.|.#.#.|#..#.|#####|...#.|...#.",
+  ["5"] = "#####|#....|####.|....#|....#|#...#|.###.",
+  ["6"] = ".###.|#....|#....|####.|#...#|#...#|.###.",
+  ["7"] = "#####|....#|...#.|..#..|.#...|.#...|.#...",
+  ["8"] = ".###.|#...#|#...#|.###.|#...#|#...#|.###.",
+  ["9"] = ".###.|#...#|#...#|.####|....#|....#|.###.",
+  [" "] = ".....|.....|.....|.....|.....|.....|.....",
+  ["."] = ".....|.....|.....|.....|.....|.##..|.##..",
+  [","] = ".....|.....|.....|.....|.##..|.##..|..#..",
+  ["-"] = ".....|.....|.....|#####|.....|.....|.....",
+  ["_"] = ".....|.....|.....|.....|.....|.....|#####",
+  ["/"] = "....#|....#|...#.|..#..|.#...|#....|#....",
+  [":"] = ".....|.##..|.##..|.....|.##..|.##..|.....",
+  ["!"] = "..#..|..#..|..#..|..#..|..#..|.....|..#..",
+  ["?"] = ".###.|#...#|....#|...#.|..#..|.....|..#..",
+  ["+"] = ".....|..#..|..#..|#####|..#..|..#..|.....",
+  ["*"] = ".....|#.#.#|.###.|#####|.###.|#.#.#|.....",
+  [">"] = ".#...|..#..|...#.|....#|...#.|..#..|.#...",
+  ["<"] = "...#.|..#..|.#...|#....|.#...|..#..|...#.",
+  ["="] = ".....|.....|#####|.....|#####|.....|.....",
+  ["("] = "...#.|..#..|.#...|.#...|.#...|..#..|...#.",
+  [")"] = ".#...|..#..|...#.|...#.|...#.|..#..|.#...",
+  ["'"] = "..#..|..#..|.....|.....|.....|.....|.....",
+  ["#"] = ".#.#.|#####|.#.#.|.#.#.|.#.#.|#####|.#.#.",
+}
+
+local function textWidth(str, scale)
+  return #str * 6 * scale - scale
+end
+
+local function text(img, str, x, y, scale, c, a)
+  local cx = x
+  for i = 1, #str do
+    local g = FONT[str:sub(i, i)]
+    if g then
+      local ry = 0
+      for row in g:gmatch("[^|]+") do
+        for rx = 1, #row do
+          if row:sub(rx, rx) == "#" then
+            rect(img, cx + (rx - 1) * scale, y + ry * scale, scale, scale, c, a)
+          end
+        end
+        ry = ry + 1
+      end
+    end
+    cx = cx + 6 * scale
+  end
+end
+
+local function textCenter(img, str, y, scale, c, a)
+  text(img, str, math.floor((W - textWidth(str, scale)) / 2), y, scale, c, a)
+end
+
+-- typewriter helper: characters revealed over `dur` seconds
+local function typed(str, elapsed, dur)
+  if elapsed <= 0 then return "" end
+  if elapsed >= dur then return str end
+  local n = math.floor(#str * (elapsed / dur) + 0.0001)
+  return str:sub(1, math.max(0, math.min(#str, n)))
+end
+
+local function arrow(img, x0, y0, x1, y1, c, head)
+  line(img, x0, y0, x1, y1, c)
+  head = head or 3
+  local dx, dy = x1 - x0, y1 - y0
+  local len = math.sqrt(dx * dx + dy * dy)
+  if len < 1 then return end
+  local ux, uy = dx / len, dy / len
+  line(img, x1, y1, math.floor(x1 - ux * head - uy * head), math.floor(y1 - uy * head + ux * head), c)
+  line(img, x1, y1, math.floor(x1 - ux * head + uy * head), math.floor(y1 - uy * head - ux * head), c)
+end
+
+-- ---------------------------------------------------------------- sprites ----
+
+local function sprite(img, map, pal, x, y, scale)
+  for ry = 1, #map do
+    local row = map[ry]
+    for rx = 1, #row do
+      local ch = row:sub(rx, rx)
+      local col = pal[ch]
+      if col then
+        rect(img, x + (rx - 1) * scale, y + (ry - 1) * scale, scale, scale, col)
+      end
+    end
+  end
+end
+
+local JELLY = {
+  "................",
+  "......oooo......",
+  "....ooglmmoo....",
+  "...ogllmmmmdo...",
+  "..ollmmmmmmddo..",
+  "..ollmmmmmmddo..",
+  "..olmmmmmmmddo..",
+  "...oddddddddo...",
+  "...oo..oo..oo...",
+  "....t..t...t....",
+  "....t...t..t....",
+  "...t....t...t...",
+  "...t...t....t...",
+  "....T..t...T....",
+  "....T...T..T....",
+  ".......T........",
+}
+local JPAL = {
+  o = { 58, 26, 68 }, m = { 168, 86, 190 }, l = { 222, 148, 232 },
+  g = { 250, 226, 252 }, d = { 116, 50, 132 }, t = { 148, 72, 166 }, T = { 96, 44, 112 },
+}
+
+local CLAWD = {
+  "................",
+  ".....oooooo.....",
+  "....obbbbbbo....",
+  "...obbbbbbbbo...",
+  "...obkbbbbkbo...",
+  "...obbbbbbbbo...",
+  "...obbbbbbbbo...",
+  "....obbbbbbo....",
+  "..o..oooooo..o..",
+  ".obo........obo.",
+  ".obo........obo.",
+  "..o..........o..",
+  "................",
+}
+local CPAL = {
+  o = { 120, 52, 30 },
+  b = { 214, 118, 80 },
+  k = { 40, 20, 14 },
+}
+
+local DOTS = {
+  "............",
+  "...oooooo...",
+  "..obbbbbbo..",
+  ".obbbbbbbbo.",
+  ".obkbbbbkbo.",
+  ".obbbbbbbbo.",
+  ".obbbbbbbbo.",
+  "..obbbbbbo..",
+  "...oooooo...",
+  "..o.oooo.o..",
+  "..o......o..",
+  "............",
+}
+local DPAL = { o = { 40, 44, 56 }, b = { 248, 248, 250 }, k = { 20, 22, 30 } }
+
+-- ---------------------------------------------------------------- fx assets ----
+
+local scan = Image(W, H, ColorMode.RGB)
+scan:clear(rgba({ 0, 0, 0 }, 0))
+for y = 1, H - 1, 2 do
+  for x = 0, W - 1 do scan:drawPixel(x, y, rgba({ 0, 0, 0 }, 24)) end
+end
+
+local vig = Image(W, H, ColorMode.RGB)
+vig:clear(rgba({ 0, 0, 0 }, 0))
+for y = 0, H - 1 do
+  for x = 0, W - 1 do
+    local dx = (x - W / 2) / (W / 2)
+    local dy = (y - H / 2) / (H / 2)
+    local d = math.sqrt(dx * dx + dy * dy) / 1.414
+    local a = math.floor(clampv((d - 0.45) / 0.55, 0, 1) ^ 2 * 115)
+    if a > 0 then vig:drawPixel(x, y, rgba({ 0, 0, 0 }, a)) end
+  end
+end
+
+local flashes = {}
+for i, a in ipairs({ 150, 105, 68, 38, 18 }) do
+  local im = Image(W, H, ColorMode.RGB)
+  im:clear(rgba({ 255, 255, 255 }, a))
+  flashes[i] = im
+end
+
+local grains = {}
+for g = 1, 6 do
+  local im = Image(W, H, ColorMode.RGB)
+  im:clear(rgba({ 0, 0, 0 }, 0))
+  for _ = 1, 600 do
+    local v = math.random(120, 255)
+    im:drawPixel(math.random(0, W - 1), math.random(0, H - 1), rgba({ v, v, v }, 12))
+  end
+  grains[g] = im
+end
+
+-- ocean background gradient
+local oceanGrad = Image(W, H, ColorMode.RGB)
+for y = 0, H - 1 do
+  local c = lerp(C.waterTop, C.waterBot, y / H)
+  for x = 0, W - 1 do oceanGrad:drawPixel(x, y, rgba(c)) end
+end
+
+-- ---------------------------------------------------------------- scene 1 ----
+-- Opening: white curtain on the right, "AI" revealed by a white flash mask,
+-- "PRITE" revealed from under a black mask, then the logo unifies.
+
+local SPLIT = 115
+
+local function sceneOpen(img, t)
+  img:clear(rgba(C.bg0))
+  local logoY, scl = 58, 5
+
+  if t < 3.40 then
+    -- white curtain slides down over the right half
+    if t >= 0.30 then
+      local p = clampv((t - 0.30) / 0.45, 0, 1)
+      local y = math.floor(-H + p * H)
+      rect(img, SPLIT, math.max(0, y), W - SPLIT, H - math.max(0, y), C.white)
+    end
+
+    -- left: AI (white on black) behind a white flash mask
+    if t >= 0.95 then
+      text(img, "AI", 60, logoY, scl, C.white)
+      if t < 1.08 then
+        rect(img, 58, logoY - 3, textWidth("AI", scl) + 4, 7 * scl + 6, C.white)
+      end
+    end
+
+    -- right: PRITE (black on white) under a black mask that lifts away
+    if t >= 1.10 then
+      text(img, "PRITE", SPLIT, logoY, scl, C.black)
+      local lift = clampv((t - 1.55) / 0.55, 0, 1)
+      if lift < 1 then
+        local my = logoY - 3 - lift * 90
+        rect(img, SPLIT - 3, my, textWidth("PRITE", scl) + 6, 7 * scl + 6, C.bg0)
+      end
+    end
+
+    -- tagline
+    if t >= 2.55 then
+      local a = clampv((t - 2.55) / 0.4, 0, 1)
+      textCenter(img, "AN OPENCODE PLUGIN", 122, 1, a > 0.5 and C.text or C.dim)
+    end
+  else
+    -- unify: the white half wipes upward, then the logo snaps together
+    local p = clampv((t - 3.40) / 0.55, 0, 1)
+    if p < 1 then
+      text(img, "PRITE", SPLIT, logoY, scl, C.black)
+      text(img, "AI", 60, logoY, scl, C.white)
+      rect(img, SPLIT, -math.floor(p * H), W - SPLIT, H, C.white)
+    elseif t < 4.05 then
+      rect(img, 0, 0, W, H, C.white)
+    else
+      textCenter(img, "AIPRITE", 56, 6, C.white)
+      local u = clampv((t - 4.15) / 0.5, 0, 1)
+      rect(img, 57, 104, math.floor(205 * u), 2, C.cyan)
+      textCenter(img, "AI-DRAWN PIXEL ART", 122, 1, C.dim)
+    end
+  end
+
+  -- sparkles
+  for i = 1, 7 do
+    local sx = 20 + (i * 43) % 280
+    local sy = 20 + (i * 61) % 60
+    if (math.floor(t * 6) + i) % 7 < 2 then
+      rect(img, sx, sy, 2, 2, i % 2 == 0 and C.cyan or C.purple)
+    end
+  end
+
+  -- water rises at the end, wiping into the ocean scene
+  if t > 5.35 then
+    local p = clampv((t - 5.35) / 0.65, 0, 1)
+    local top = math.floor(H - p * H)
+    for y = top, H - 1 do
+      local c = lerp(C.waterTop, C.waterBot, (y - top) / math.max(1, H - top))
+      for x = 0, W - 1 do img:drawPixel(x, y, rgba(c)) end
+    end
+    rect(img, 0, top, W, 2, C.cyan)
+  end
+end
+
+-- ---------------------------------------------------------------- scene 2 ----
+-- Origin: ocean + fish -> drain -> Aseprite timeline -> motivation.
+
+local MILESTONES = {
+  { year = "2001", label = "ASEPRITE BORN", pos = 0.04 },
+  { year = "2015", label = "OPEN SOURCE", pos = 0.27 },
+  { year = "2020", label = "EXTENSIONS", pos = 0.50 },
+  { year = "2024", label = "LLM LUA", pos = 0.73 },
+  { year = "2026", label = "AIPRITE", pos = 0.96 },
+}
+
+local function drawFish(img, x, y, t)
+  -- tail
+  for i = 0, 5 do
+    line(img, x - 1, y + 4, x - 6, y + 1 + i, { 214, 108, 48 })
+  end
+  for i = 0, 5 do
+    line(img, x - 1, y + 4, x - 6, y + 6 - i, { 214, 108, 48 })
+  end
+  disc(img, x + 4, y + 4, 4, { 242, 140, 66 })
+  rect(img, x + 1, y + 1, 7, 7, { 242, 140, 66 })
+  disc(img, x + 4, y + 4, 4, { 242, 140, 66 })
+  rect(img, x + 1, y + 2, 5, 5, { 250, 176, 104 })
+  rect(img, x + 6, y + 2, 1, 1, C.white)
+  rect(img, x + 7, y + 2, 1, 1, C.black)
+end
+
+local function sceneOrigin(img, t)
+  if t < 7 then
+    -- ---------------- ocean ----------------
+    img:drawImage(oceanGrad)
+    -- light shafts
+    for i = 1, 4 do
+      local ox = (i * 70 + math.floor(t * 5)) % 360 - 40
+      for y = 0, 120 do
+        local x = ox + math.floor(y * 0.35)
+        for w = 0, 5 do
+          if x + w >= 0 and x + w < W then
+            img:drawPixel(x + w, y, rgba({ 30, 96, 130 }))
+          end
+        end
+      end
+    end
+    -- waves
+    for x = 0, W - 1 do
+      local y = 22 + math.floor(math.sin(x * 0.05 + t * 2.2) * 3 + math.sin(x * 0.11 - t * 1.4) * 1.5)
+      rect(img, x, y, 1, 2, { 78, 160, 196 })
+      rect(img, x, y + 2, 1, 1, { 44, 118, 152 })
+    end
+    -- bubbles
+    for i = 1, 26 do
+      local speed = 9 + (i % 5) * 5
+      local bx = (i * 37) % W
+      local by = H - ((t * speed + i * 23) % (H + 30))
+      local r = (i % 3 == 0) and 2 or 1
+      disc(img, bx, math.floor(by), r, { 120, 196, 224 })
+      if r > 1 then img:drawPixel(bx - 1, math.floor(by) - 1, rgba(C.white)) end
+    end
+    -- seaweed
+    for i, sx in ipairs({ 18, 34, 286, 302 }) do
+      for y = 120, H - 1 do
+        local sway = math.sin(t * 1.6 + y * 0.08 + i) * 3
+        img:drawPixel(sx + math.floor(sway), y, rgba({ 30, 92, 64 }))
+        img:drawPixel(sx + 1 + math.floor(sway), y, rgba({ 22, 74, 52 }))
+      end
+    end
+    -- sand
+    for y = H - 16, H - 1 do
+      for x = 0, W - 1 do
+        if (x * 7 + y * 13) % 11 < 6 then img:drawPixel(x, y, rgba(C.sand)) end
+      end
+    end
+    -- fish
+    local fx = math.floor(-24 + (t / 7) * (W + 60))
+    local fy = math.floor(78 + math.sin(t * 1.8) * 12)
+    drawFish(img, fx, fy, t)
+    -- caption
+    if t > 0.8 then textCenter(img, "EVERY PIXEL HAS A HISTORY", 152, 1, { 150, 200, 220 }) end
+  elseif t < 7.6 then
+    -- ---------------- drain ----------------
+    img:drawImage(oceanGrad)
+    local p = (t - 7) / 0.6
+    local waterline = math.floor(p * H)
+    rect(img, 0, 0, W, waterline, C.bg0)
+    rect(img, 0, waterline, W, 2, C.cyan)
+    if waterline > 4 then
+      rect(img, 0, waterline - 4, W, 2, { 60, 140, 180 })
+    end
+  elseif t < 13 then
+    -- ---------------- timeline ----------------
+    img:clear(rgba(C.bg0))
+    local u = t - 7.6
+    textCenter(img, "ASEPRITE / PLUGIN TIMELINE", 24, 1, C.dim)
+    local p = clampv(u / 4.2, 0, 1)
+    local x0, x1 = 26, 294
+    local lx = math.floor(x0 + (x1 - x0) * p)
+    rect(img, x0, 104, lx - x0, 2, C.text)
+    for mi, m in ipairs(MILESTONES) do
+      local mx = math.floor(x0 + (x1 - x0) * m.pos)
+      if p >= m.pos then
+        local age = (p - m.pos) * 4.2
+        local r = age < 0.25 and 5 or 3
+        disc(img, mx, 105, r, age < 0.25 and C.cyan or C.white)
+        text(img, m.year, mx - math.floor(textWidth(m.year, 2) / 2), 78, 2, age < 0.25 and C.cyan or C.white)
+        -- stagger labels on two rows so neighbouring ones never collide
+        local ly = (mi % 2 == 1) and 116 or 129
+        text(img, m.label, mx - math.floor(textWidth(m.label, 1) / 2), ly, 1, C.text)
+      end
+    end
+    if u > 4.4 then
+      textCenter(img, "NOBODY BUILT THE LAST ONE", 146, 1, C.dim)
+    end
+  else
+    -- ---------------- motivation ----------------
+    img:clear(rgba(C.bg0))
+    local u = t - 13
+    if u < 1.7 then
+      textCenter(img, typed("IF A PLUGIN LIKE THIS EXISTED", u, 0.8), 52, 1, C.dim)
+      textCenter(img, typed("WE'D BUILD A BETTER ONE", u - 0.6, 0.8), 78, 2, C.white)
+    elseif u < 3.3 then
+      local v = u - 1.7
+      textCenter(img, typed("IT DIDN'T EXIST", v, 0.6), 52, 1, C.dim)
+      textCenter(img, typed("SO WE BUILT IT", v - 0.5, 0.7), 78, 2, C.cyan)
+    else
+      local v = u - 3.3
+      textCenter(img, typed("NO OTHER PLUGIN", v, 0.6), 50, 3, C.white)
+      textCenter(img, typed("DOES THIS", v - 0.5, 0.5), 86, 3, C.white)
+      if v > 1.0 then textCenter(img, "UNTIL NOW.", 132, 2, C.cyan) end
+    end
+  end
+end
+
+-- ---------------------------------------------------------------- scene 3 ----
+-- Intro: bomb drops, fuse burns, explosion, then what this plugin is.
+
+local function drawBomb(img, cx, cy, fuseT)
+  disc(img, cx, cy, 17, C.black)
+  disc(img, cx, cy, 15, { 26, 27, 34 })
+  -- highlight
+  for i = 1, 8 do
+    img:drawPixel(cx - 8 + math.floor(i * 0.4), cy - 9 + math.floor(i * 0.2), rgba({ 70, 72, 86 }))
+  end
+  disc(img, cx - 6, cy - 6, 3, { 60, 62, 76 })
+  -- cap
+  rect(img, cx - 4, cy - 21, 9, 5, { 60, 62, 76 })
+  rect(img, cx - 2, cy - 23, 5, 3, { 90, 92, 108 })
+  -- fuse
+  for i = 0, 9 do
+    local fx = cx + 2 + math.floor(i * 0.9)
+    local fy = cy - 24 - math.floor(math.sin(i * 0.5) * 3) - i
+    img:drawPixel(fx, fy, rgba({ 150, 120, 70 }))
+  end
+  -- spark
+  local sx = cx + 10
+  local sy = cy - 38
+  if fuseT > 0 then
+    local r = 2 + (math.floor(fuseT * 12) % 2)
+    disc(img, sx, sy, r, C.yellow)
+    disc(img, sx, sy, 1, C.white)
+    for k = 0, 3 do
+      local ang = fuseT * 9 + k * 1.57
+      local ex = sx + math.floor(math.cos(ang) * 5)
+      local ey = sy + math.floor(math.sin(ang) * 5)
+      img:drawPixel(ex, ey, rgba(C.orange))
+    end
+  end
+end
+
+local function sceneBomb(img, t)
+  img:clear(rgba(C.bg0))
+  local boomT = 3.5
+
+  if t < boomT then
+    -- drop with a small bounce
+    local p = clampv(t / 0.7, 0, 1)
+    local cy = math.floor(-30 + (122 + 30) * (1 - (1 - p) ^ 2))
+    if t > 0.7 then cy = 122 - math.floor(math.abs(math.sin((t - 0.7) * 8)) * 4 * math.exp(-(t - 0.7) * 4)) end
+    -- fuse jitter
+    local shake = math.floor(clampv((t - 0.8) / 2.5, 0, 1) * 3)
+    local dx = 0
+    if t > 0.8 then dx = math.floor(math.sin(t * 40) * shake) end
+    drawBomb(img, 160 + dx, cy, t)
+    if t > 0.9 then
+      textCenter(img, "THIS PLUGIN DID NOT EXIST", 24, 1, C.dim)
+    end
+    if t > 1.4 then
+      local beep = math.floor(t * 4) % 2 == 0
+      textCenter(img, beep and "3" or "3", 150, 1, C.red)
+    end
+  else
+    -- explosion
+    local u = t - boomT
+    if u < 0.15 then
+      rect(img, 0, 0, W, H, C.white)
+    else
+      img:clear(rgba(C.bg0))
+      local e = clampv(u / 0.9, 0, 1)
+      if e < 1 then
+        local r = math.floor(e * 150)
+        ring(img, 160, 96, r, C.orange)
+        ring(img, 160, 96, math.max(0, r - 12), C.yellow)
+      end
+      if u < 0.5 then
+        disc(img, 160, 96, math.floor((0.5 - u) * 60), C.white)
+      end
+      -- debris
+      for i = 1, 26 do
+        local ang = i * 0.618 * 6.28
+        local sp = 60 + (i % 7) * 18
+        local px = 160 + math.floor(math.cos(ang) * sp * e)
+        local py = 96 + math.floor(math.sin(ang) * sp * e + 40 * e * e)
+        local col = (i % 3 == 0) and C.orange or ((i % 3 == 1) and C.yellow or C.red)
+        rect(img, px, py, 2, 2, col)
+      end
+    end
+
+    -- intro text after the blast
+    if t > 4.3 then
+      local v = t - 4.3
+      textCenter(img, typed("A PLUGIN BETWEEN", v, 0.5), 40, 1, C.dim)
+      local a = typed("OPENCODE", v - 0.4, 0.5)
+      local b = typed("ASEPRITE", v - 0.8, 0.5)
+      text(img, a, 34, 60, 2, C.cyan)
+      text(img, "x", 34 + textWidth("OPENCODE", 2) + 10, 60, 2, C.dim)
+      text(img, b, 34 + textWidth("OPENCODE", 2) + 34, 60, 2, C.purple)
+    end
+    if t > 6.2 then
+      local v = t - 6.2
+      local chips = { { "NATURAL LANGUAGE", C.text }, { "VISION LLM", C.cyan }, { "PIXEL ART", C.purple } }
+      local total = 0
+      for _, ch in ipairs(chips) do total = total + textWidth(ch[1], 1) + 18 end
+      local cx = math.floor((W - total) / 2)
+      for i, ch in ipairs(chips) do
+        local appear = clampv((v - (i - 1) * 0.35) / 0.4, 0, 1)
+        if appear > 0 then
+          frameRect(img, cx, 104, textWidth(ch[1], 1) + 10, 15, C.dim, 1)
+          text(img, ch[1], cx + 5, 108, 1, ch[2])
+        end
+        cx = cx + textWidth(ch[1], 1) + 18
+        if i < 3 then
+          arrow(img, cx - 14, 111, cx - 4, 111, C.dim, 2)
+        end
+      end
+    end
+    if t > 8.2 then
+      textCenter(img, "FULL ASEPRITE LUA API", 140, 1, C.dim)
+    end
+  end
+end
+
+-- ---------------------------------------------------------------- scene 4 ----
+-- Limits: pixels only. Big red X over a "photo", then alternatives.
+
+local function sceneLimits(img, t)
+  img:clear(rgba(C.bg0))
+  -- centre text inside a panel instead of the whole screen
+  local function ltext(str, x0, w, y, scale, c, a)
+    text(img, str, x0 + math.floor((w - textWidth(str, scale)) / 2), y, scale, c, a)
+  end
+  if t < 5 then
+    -- split panels
+    local lw = 156
+    rect(img, 4, 12, lw, 156, { 14, 16, 24 })
+    frameRect(img, 4, 12, lw, 156, C.bg2, 1)
+    ltext("PIXEL ASSETS", 4, lw, 22, 1, C.green)
+    -- left: jelly sprite
+    local scl = 4
+    local jx = 4 + math.floor((lw - 16 * scl) / 2)
+    sprite(img, JELLY, JPAL, jx, 54, scl)
+    ltext("WHAT IT DOES", 4, lw, 132, 1, C.dim)
+    ltext("YES", 4, lw, 146, 2, C.green)
+
+    -- right: photo frame with a big red X
+    local rx = 164
+    rect(img, rx, 12, 152, 156, { 18, 20, 30 })
+    frameRect(img, rx, 12, 152, 156, C.bg2, 1)
+    ltext("PHOTOREAL", rx, 152, 22, 1, C.red)
+    -- fake photo
+    local px, py, pw, ph = rx + 10, 44, 132, 78
+    for y = 0, ph - 1 do
+      local c = lerp({ 96, 150, 200 }, { 226, 170, 120 }, y / ph)
+      for x = 0, pw - 1 do img:drawPixel(px + x, py + y, rgba(c)) end
+    end
+    disc(img, px + 100, py + 20, 10, { 252, 226, 150 })
+    -- mountains
+    for x = 0, pw - 1 do
+      local h1 = 30 + math.floor(math.sin(x * 0.06) * 14)
+      local h2 = 18 + math.floor(math.sin(x * 0.11 + 2) * 9)
+      for y = 0, h1 do img:drawPixel(px + x, py + ph - 1 - y, rgba({ 78, 96, 120 })) end
+      for y = 0, h2 do img:drawPixel(px + x, py + ph - 1 - y, rgba({ 52, 68, 90 })) end
+    end
+    ltext("1024 x 1024", rx, 152, 130, 1, C.dim)
+
+    -- X stamp
+    if t > 2.2 then
+      local p = clampv((t - 2.2) / 0.25, 0, 1)
+      local sc = 1 + (1 - p) * 2
+      local x0, y0 = px + 22, py + 8
+      local w = math.floor((pw - 44) * sc)
+      local h = math.floor((ph - 16) * sc)
+      local cx, cy = px + pw / 2, py + ph / 2
+      for i = 0, 3 do
+        line(img, math.floor(cx - w / 2), math.floor(cy - h / 2 + i), math.floor(cx + w / 2), math.floor(cy + h / 2 + i), C.red)
+        line(img, math.floor(cx + w / 2), math.floor(cy - h / 2 + i), math.floor(cx - w / 2), math.floor(cy + h / 2 + i), C.red)
+      end
+      ltext("NOT THIS", rx, 152, 150, 1, C.red)
+    end
+  else
+    -- alternatives
+    local u = t - 5
+    textCenter(img, typed("NEED AN ILLUSTRATION?", u, 0.6), 34, 2, C.white)
+    if u > 0.8 then
+      textCenter(img, "THIS PLUGIN DRAWS PIXELS", 58, 1, C.dim)
+    end
+    local boxes = { "GPT-IMAGE", "SEED", "DOUBAO" }
+    local bw, gap = 88, 14
+    local total = bw * 3 + gap * 2
+    local bx = math.floor((W - total) / 2)
+    for i, name in ipairs(boxes) do
+      local appear = clampv((u - 1.0 - (i - 1) * 0.25) / 0.3, 0, 1)
+      if appear > 0 then
+        local x = bx + (i - 1) * (bw + gap)
+        local y = 86 + math.floor((1 - appear) * 10)
+        frameRect(img, x, y, bw, 24, C.dim, 1)
+        text(img, name, x + math.floor((bw - textWidth(name, 1)) / 2), y + 9, 1, C.text)
+        arrow(img, W / 2, 74, x + bw / 2, y - 4, C.dim, 3)
+      end
+    end
+    if u > 2.6 then
+      textCenter(img, "WE STAY IN OUR LANE", 136, 1, C.cyan)
+    end
+  end
+end
+
+-- ---------------------------------------------------------------- scene 5 ----
+-- Principle: Clawd writes the pipeline on a blackboard.
+
+local STEPS = {
+  { x = 24, y = 44, w = 64, label = "PROMPT" },
+  { x = 108, y = 44, w = 64, label = "AGENT" },
+  { x = 192, y = 44, w = 88, label = "ASEPRITE.RUN" },
+  { x = 192, y = 108, w = 88, label = "ASEPRITE" },
+  { x = 108, y = 108, w = 64, label = "PNG" },
+  { x = 24, y = 108, w = 64, label = "SELF-CHECK" },
+}
+local STEP_AT = { 2.0, 3.4, 4.8, 6.2, 7.6, 9.0 }
+
+local function scenePrinciple(img, t)
+  img:clear(rgba(C.bg0))
+
+  -- board
+  rect(img, 10, 8, 300, 164, C.wood)
+  rect(img, 12, 10, 296, 160, C.woodLight)
+  rect(img, 16, 14, 288, 148, C.board)
+  frameRect(img, 16, 14, 288, 148, C.boardDark, 2)
+  -- chalk tray
+  rect(img, 70, 163, 180, 4, C.wood)
+
+  -- title
+  textCenter(img, "HOW IT WORKS", 22, 1, { 120, 170, 140 })
+
+  -- steps appear one by one
+  local written = 0
+  for i, at in ipairs(STEP_AT) do
+    if t >= at then written = i end
+  end
+  for i = 1, written do
+    local s = STEPS[i]
+    local age = t - STEP_AT[i]
+    local reveal = clampv(age / 0.35, 0, 1)
+    -- rough chalk box: draw as dashes to look hand-written
+    local w = s.w
+    local h = 16
+    local y = s.y
+    local n = math.max(1, math.floor((w + h) * 2 * reveal))
+    for k = 0, n do
+      local per = (w + h) * 2
+      local d = k % per
+      if d < w then
+        img:drawPixel(s.x + d, y, rgba({ 226, 236, 220 }))
+      elseif d < w + h then
+        img:drawPixel(s.x + w, y + (d - w), rgba({ 226, 236, 220 }))
+      elseif d < w * 2 + h then
+        img:drawPixel(s.x + w - (d - w - h), y + h, rgba({ 226, 236, 220 }))
+      else
+        img:drawPixel(s.x, y + h - (d - w * 2 - h), rgba({ 226, 236, 220 }))
+      end
+    end
+    local label = typed(s.label, age - 0.15, 0.3)
+    text(img, label, s.x + math.floor((w - textWidth(s.label, 1)) / 2), y + 5, 1, { 236, 242, 228 })
+  end
+
+  -- arrows
+  local function arrowAt(idx, x0, y0, x1, y1)
+    if t >= STEP_AT[idx] + 0.25 then
+      arrow(img, x0, y0, x1, y1, { 180, 196, 176 }, 3)
+    end
+  end
+  arrowAt(2, 88, 52, 106, 52)
+  arrowAt(3, 172, 52, 190, 52)
+  arrowAt(4, 236, 62, 236, 106)
+  arrowAt(5, 190, 116, 174, 116)
+  arrowAt(6, 106, 116, 90, 116)
+  if t >= STEP_AT[6] + 0.4 then
+    -- loop back to the agent
+    line(img, 40, 106, 40, 74, { 180, 196, 176 })
+    line(img, 40, 74, 128, 74, { 180, 196, 176 })
+    arrow(img, 128, 74, 140, 66, { 180, 196, 176 }, 3)
+    text(img, "ITERATE", 60, 66, 1, { 160, 186, 158 })
+  end
+
+  -- Clawd walks to the step being written and raises a chalk arm
+  local targetX = 26
+  if written > 0 then
+    local s = STEPS[written]
+    targetX = s.x + math.floor(s.w / 2) - 8
+  end
+  local walk = clampv(t / 1.2, 0, 1)
+  local cx = math.floor(26 + (targetX - 26) * math.min(1, walk))
+  local bob = (t < 1.2) and math.floor(math.abs(math.sin(t * 14)) * 2) or 0
+  sprite(img, CLAWD, CPAL, cx, 132 - bob, 2)
+  -- chalk arm
+  if written > 0 then
+    local s = STEPS[written]
+    local ax = cx + 18
+    local ay = 140
+    line(img, ax, ay, s.x + 10, s.y + 18, { 240, 240, 240 })
+  end
+  -- chalk dust
+  if written > 0 and (t - STEP_AT[written]) < 0.6 then
+    for i = 1, 6 do
+      local px = STEPS[written].x + math.random(0, STEPS[written].w)
+      local py = STEPS[written].y + math.random(0, 16)
+      img:drawPixel(px, py, rgba({ 220, 230, 215 }))
+    end
+  end
+
+  if t > 10.5 then
+    textCenter(img, "FULL LUA API / ANY COMMAND", 34, 1, C.cyan)
+  end
+end
+
+-- ---------------------------------------------------------------- scene 6 ----
+-- Ending: Dots jumps, walks away, GitHub URL.
+
+local function sceneEnd(img, t)
+  img:clear(rgba(C.bg0))
+
+  -- Dots
+  local dx = 40
+  local dy = 118
+  local sq = 1
+  if t < 0.9 then
+    dx = math.floor(-30 + (t / 0.9) * 90)
+  elseif t < 1.2 then
+    dx = 60
+  elseif t < 1.9 then
+    local p = (t - 1.2) / 0.7
+    dx = 60 + math.floor(p * 10)
+    dy = 118 - math.floor(math.sin(p * math.pi) * 26)
+    sq = 1 + math.sin(p * math.pi) * 0.15
+  elseif t < 4.0 then
+    dx = 70 + math.floor((t - 1.9) * 70)
+  else
+    dx = 400
+  end
+  if dx < W + 20 then
+    local scl = 2
+    local w = math.floor(12 * scl * sq)
+    local h = math.floor(12 * scl / sq)
+    sprite(img, DOTS, DPAL, dx, dy + (12 * scl - h), scl)
+    -- footprint
+    if t > 1.9 and t < 4.0 and math.floor(t * 8) % 2 == 0 then
+      rect(img, dx - 6, 148, 4, 2, C.dim)
+    end
+  end
+
+  -- URL
+  if t > 4.2 then
+    local u = t - 4.2
+    textCenter(img, typed("OPEN SOURCE", u, 0.5), 40, 2, C.cyan)
+    local url = "GITHUB.COM/MINECRAFT-DYL/AIPRITE"
+    local shown = typed(url, u - 0.4, 1.2)
+    local uw = textWidth(url, 1)
+    local ux = math.floor((W - uw) / 2)
+    text(img, shown, ux, 84, 1, C.text)
+    if u > 1.6 and math.floor(t * 3) % 2 == 0 then
+      rect(img, ux + textWidth(shown, 1) + 3, 84, 5, 7, C.cyan)
+    end
+    if u > 1.8 then
+      textCenter(img, "AI-DRAWN PIXEL ART", 120, 1, C.dim)
+    end
+  end
+
+  -- stars
+  for i = 1, 10 do
+    local sx = (i * 53 + 11) % W
+    local sy = (i * 31 + 7) % 70
+    if (math.floor(t * 4) + i) % 5 < 2 then
+      rect(img, sx, sy, 2, 2, i % 2 == 0 and C.purple or C.cyan)
+    end
+  end
+end
+
+-- ---------------------------------------------------------------- compositor ----
+
+local SCENE_STARTS = { 91, 361, 511, 661, 871 }
+local SUB_CUTS = { 196, 205, 286, 413, 548, 586 }
+
+local canvas = Image(W, H, ColorMode.RGB)
+local splitSrc = Image(W, H, ColorMode.RGB)
+
+local function cutAge(f)
+  for _, st in ipairs(SCENE_STARTS) do
+    if f >= st and f < st + 10 then return f - st, true end
+  end
+  for _, st in ipairs(SUB_CUTS) do
+    if f >= st and f < st + 6 then return f - st, false end
+  end
+  return -1, false
+end
+
+local function glitchSlices(img, count, amp)
+  for _ = 1, count do
+    local bh = math.random(6, 22)
+    local y0 = math.random(0, H - bh - 1)
+    local shift = math.random(-amp, amp)
+    if shift ~= 0 then
+      local tmp = Image(W, bh, ColorMode.RGB)
+      tmp:drawImage(img, 0, -y0)
+      img:drawImage(tmp, shift, y0)
+    end
+  end
+end
+
+local function rgbSplit(img, off)
+  splitSrc:clear(rgba({ 0, 0, 0 }))
+  splitSrc:drawImage(img)
+  for y = 0, H - 1 do
+    for x = 0, W - 1 do
+      local l = splitSrc:getPixel(clampv(x - off, 0, W - 1), y)
+      local c = splitSrc:getPixel(x, y)
+      local r = splitSrc:getPixel(clampv(x + off, 0, W - 1), y)
+      img:drawPixel(x, y, app.pixelColor.rgba(
+        app.pixelColor.rgbaR(l), app.pixelColor.rgbaG(c), app.pixelColor.rgbaB(r), 255
+      ))
+    end
+  end
+end
+
+local function compose(img, f)
+  local age, big = cutAge(f)
+
+  local dx, dy = 0, 0
+  if age >= 0 and age < (big and 5 or 3) then
+    local amp = (big and 5 or 2) - age
+    dx = math.floor(math.sin(f * 2.3) * amp)
+    dy = math.floor(math.cos(f * 3.1) * amp * 0.6)
+  end
+  img:clear(rgba(C.bg0))
+  img:drawImage(canvas, dx, dy)
+
+  if age >= 0 and age < (big and 4 or 2) then
+    glitchSlices(img, big and (age < 2 and 4 or 2) or 2, big and (age < 2 and 10 or 5) or 4)
+  end
+  if age >= 0 and age < (big and 3 or 1) then
+    rgbSplit(img, big and (age == 0 and 3 or 2) or 1)
+  end
+
+  if big and age >= 0 and age <= 3 then img:drawImage(flashes[age + 1]) end
+  img:drawImage(grains[(f % 6) + 1])
+  img:drawImage(scan)
+  img:drawImage(vig)
+end
+
+local s = Sprite(W, H, ColorMode.RGB)
+local layer = s.layers[1]
+for f = 1, N do
+  if f > 1 then
+    s:newEmptyFrame(f)
+    s:newCel(layer, f)
+  end
+  local img = layer:cel(f).image
+  local t = (f - 1) / FPS
+  if t < 6 then
+    sceneOpen(canvas, t)
+  elseif t < 24 then
+    sceneOrigin(canvas, t - 6)
+  elseif t < 34 then
+    sceneBomb(canvas, t - 24)
+  elseif t < 44 then
+    sceneLimits(canvas, t - 34)
+  elseif t < 58 then
+    scenePrinciple(canvas, t - 44)
+  else
+    sceneEnd(canvas, t - 58)
+  end
+  compose(img, f)
+  s.frames[f].duration = T
+end
+
+s:saveCopyAs(dir .. "/aiprite_promo_v2.aseprite")
+print("promo v2: " .. N .. " frames / " .. (N / FPS) .. "s")
+s:close()

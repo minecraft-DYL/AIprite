@@ -7,8 +7,8 @@ Aseprite 怎么自动更新都不会坏：每次工具调用都会执行
 
 ![AIprite 宣传片](docs/promo.gif)
 
-*22 秒宣传片，画面由本插件逐帧绘制（`examples/make_promo.lua`），8-bit 音轨由
-`examples/make_audio.mjs` 纯 JS 合成。*
+*68 秒宣传片，画面按分镜由本插件逐帧绘制（`examples/make_promo_canvas.lua`），
+音轨由 `examples/make_promo_canvas_audio.mjs` 纯 JS 合成。*
 
 ## 原理
 
