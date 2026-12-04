@@ -164,7 +164,7 @@ function whoosh(t0, amp = 0.15) {
     if (idx < 0 || idx >= N) continue
     const t = i / SR
     const p = t / dur
-    const fc = 250 + 2400 * Math.sin(Math.PI * Math.min(1, p * 1.1))
+    const fc = 250 + 1800 * Math.sin(Math.PI * Math.min(1, p * 1.1))
     const a = 1 - Math.exp((-TAU * fc) / SR)
     const n = Math.random() * 2 - 1
     y += a * (n - y)
@@ -181,7 +181,7 @@ function riser(t0, dur = 1.0, amp = 0.1) {
     const idx = i0 + i
     if (idx < 0 || idx >= N) continue
     const p = i / len
-    const fc = 300 + 6000 * p * p
+    const fc = 300 + 4200 * p * p
     const a = 1 - Math.exp((-TAU * fc) / SR)
     const n = Math.random() * 2 - 1
     y += a * (n - y)
@@ -204,7 +204,7 @@ function impact(t0, amp = 0.5) {
     phase += f / SR
     buf[idx] += sine(phase) * amp * Math.exp(-6 * t)
   }
-  noiseHit(t0, 0.18, amp * 0.35, 22, 3500)
+  noiseHit(t0, 0.18, amp * 0.28, 22, 2800)
 }
 
 // ---------------------------------------------------------------- extras ----
@@ -565,14 +565,17 @@ whoosh(57.88, 0.13)
 impact(58.0, 0.45)
 
 // ---- ending 58-68: boing, footsteps, final chord ----
+// quiet bed under the boing/steps so the gaps don't read as signal dropouts
+pad(58.6, 3.4, CHORDS.G6.tones[0], 0.02, 900, 0.3, 1.2)
+pad(58.6, 3.4, CHORDS.G6.tones[1] * 2, 0.014, 1100, 0.35, 1.2)
 boing(59.2, 0.2)
 for (const t of [60.5, 60.9, 61.3, 61.7]) step(t, 0.13)
-// final warm chord + shimmer
+// final warm chord + shimmer (brighter tops so the ending doesn't collapse to rumble)
 const fin = CHORDS.Am9
-pad(62.0, 4.0, fin.tones[0], 0.05, 1000, 0.4, 1.8)
-pad(62.0, 4.0, fin.tones[1], 0.045, 1000, 0.5, 1.8)
-pad(62.0, 4.0, fin.tones[2], 0.04, 1000, 0.6, 1.8)
-pad(62.0, 4.0, fin.tones[3] * 2, 0.03, 1200, 0.7, 1.8)
+pad(62.0, 4.0, fin.tones[0], 0.05, 1600, 0.4, 1.8)
+pad(62.0, 4.0, fin.tones[1], 0.045, 1600, 0.5, 1.8)
+pad(62.0, 4.0, fin.tones[2], 0.04, 1600, 0.6, 1.8)
+pad(62.0, 4.0, fin.tones[3] * 2, 0.03, 2000, 0.7, 1.8)
 bass(62.0, 3.0, fin.root, 0.14)
 for (let k = 0; k < 6; k++) pluck(62.6 + k * 0.45, 0.5, midi([88, 84, 81, 88, 91, 84][k]), 0.035, 1.3)
 
@@ -612,16 +615,21 @@ for (let i = 0; i < N; i++) {
   const t = i / SR
   let g = 1
   if (t < 0.08) g = t / 0.08
-  if (t > DUR - 1.5) g = Math.max(0, (DUR - t) / 1.5)
+  if (t > DUR - 4) g = Math.max(0, (DUR - t) / 4) ** 0.8
   buf[i] = soft(buf[i]) * g
 }
 
-let peak = 0
-for (let i = 0; i < N; i++) peak = Math.max(peak, Math.abs(buf[i]))
-const gain = peak > 0 ? 0.9 / peak : 1
+let sum = 0
+for (let i = 0; i < N; i++) sum += buf[i] * buf[i]
+const rms = Math.sqrt(sum / N)
+// loudness-first gain (~-16 LUFS territory), then a soft knee keeps true peaks in check
+const gain = rms > 0 ? 0.16 / rms : 1
 const pcm = Buffer.alloc(N * 2)
 for (let i = 0; i < N; i++) {
-  pcm.writeInt16LE(Math.round(clamp(buf[i] * gain, -1, 1) * 32767), i * 2)
+  let v = buf[i] * gain
+  if (v > 0.9) v = 0.9 + Math.tanh((v - 0.9) / 0.08) * 0.08
+  else if (v < -0.9) v = -0.9 + Math.tanh((v + 0.9) / 0.08) * 0.08
+  pcm.writeInt16LE(Math.round(clamp(v, -1, 1) * 32767), i * 2)
 }
 
 const header = Buffer.alloc(44)

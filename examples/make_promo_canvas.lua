@@ -249,25 +249,6 @@ local JPAL = {
   g = { 250, 226, 252 }, d = { 116, 50, 132 }, t = { 148, 72, 166 }, T = { 96, 44, 112 },
 }
 
--- Clawd: traced from the official sprite (D:/else/clawd.png -> pixelize 34x23,
--- body crop 16x10): warm body, two square eyes, four-part feet, symmetric on col 7.
-local CLAWD = {
-  "..ooooooooooo...",
-  "..ooooooooooo...",
-  "ooookoooooookooo",
-  "ooookoooooookooo",
-  "ooooooooooooooo.",
-  "..ooooooooooo...",
-  "..ooooooooooo...",
-  "..ooooooooooo...",
-  "..oo.oo.oo.oo...",
-  "..oo.oo.oo.oo...",
-}
-local CPAL = {
-  o = { 220, 116, 84 },
-  k = { 84, 52, 44 },
-}
-
 local DOTS = {
   "..............",
   "....oooooo....",
@@ -441,28 +422,30 @@ local FPAL = {
   k = { 24, 16, 12 },
 }
 local FISH_A = {
-  "......fff........",
-  ".....fffff.......",
-  "....doooooo......",
-  ".tdoooooooooo....",
-  ".dooooooooooowk..",
-  "ttooollllllllllk.",
-  ".tolllllllllll...",
-  ".tlllllllllll....",
-  "..lllllllll......",
-  "....ff.ff........",
+  "........fff...........",
+  "tt.....fffff..........",
+  "ttt...ffdddddd........",
+  "ttttt.ddoooododd......",
+  "...ttdoooooodowkd.....",
+  "...ttdoooooodowwd.....",
+  "...ttdlllllldllld.....",
+  "ttttt.ddlllllldd......",
+  "ttt.....dddddd........",
+  "tt......fff...........",
+  "t.....................",
 }
 local FISH_B = {
-  "......fff........",
-  ".....fffff.......",
-  "....doooooo......",
-  "tdoooooooooo.....",
-  ".dooooooooooowk..",
-  "ttooollllllllllk.",
-  ".tolllllllllll...",
-  "tlllllllllll.....",
-  "..lllllllll......",
-  "....ff.ff........",
+  "........fff...........",
+  ".......fffff..........",
+  "t.....ffdddddd........",
+  "tttt..ddoooododd......",
+  "...ttdoooooodowkd.....",
+  "...ttdoooooodowwd.....",
+  "...ttdlllllldllld.....",
+  "tttt..ddlllllldd......",
+  "t.......dddddd........",
+  "........fff...........",
+  "......................",
 }
 
 local function drawFish(img, x, y, t)
@@ -867,31 +850,6 @@ local function scenePrinciple(img, t)
     arrow(img, 128, 74, 140, 66, { 180, 196, 176 }, 3)
     text(img, "ITERATE", 60, 66, 1, { 160, 186, 158 })
   end
-
-  -- Clawd walks to the step being written and raises a chalk arm
-  local targetX = 26
-  if written > 0 then
-    local s = STEPS[written]
-    targetX = s.x + math.floor(s.w / 2) - 8
-  end
-  local walk = clampv(t / 1.2, 0, 1)
-  local cx = math.floor(26 + (targetX - 26) * math.min(1, walk))
-  local bob = (t < 1.2) and math.floor(math.abs(math.sin(t * 14)) * 2) or 0
-  sprite(img, CLAWD, CPAL, cx, 140 - bob, 2)
-  -- laser pointer: beam from the right claw to the tip of the word being written
-  if written > 0 then
-    local s = STEPS[written]
-    local label = typed(s.label, (t - STEP_AT[written]) - 0.15, 0.3)
-    local lx = s.x + math.floor((s.w - textWidth(s.label, 1)) / 2) + textWidth(label, 1)
-    local ly = s.y + 9
-    line(img, cx + 30, 146, lx, ly, C.red)
-    disc(img, lx, ly, 1, { 255, 170, 130 })
-    if math.floor(t * 10) % 2 == 0 then
-      img:drawPixel(lx + 1, ly - 1, rgba(C.yellow))
-      img:drawPixel(lx - 1, ly + 1, rgba(C.yellow))
-    end
-  end
-  -- chalk dust removed: the laser pointer leaves no dust
 
   if t > 10.5 then
     textCenter(img, "FULL LUA API / ANY COMMAND", 34, 1, C.cyan)
