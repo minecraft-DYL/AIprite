@@ -1,6 +1,6 @@
-// Soundtrack for the storyboard promo (68 s, A minor, 120 BPM / 2 s bars).
+// Soundtrack for the storyboard promo (74 s, A minor, 120 BPM / 2 s bars).
 // Same mature palette as make_audio.mjs (detuned saw pads, filtered pluck +
-// delay, sub bass), but scored to the six storyboard acts:
+// delay, sub bass), but scored to the seven storyboard acts:
 //   0-6     opening reveal        sparse pads, single plucks, riser -> impact
 //   6-13    ocean                 underwater pad, slow arp, bubbles, no drums
 //   13-13.6 drain                 descending sweep + noise fall
@@ -11,14 +11,15 @@
 //   28.5-34 what it is            warm pad, light arp
 //   34-39   limits                stamp hits, dissonant stabs, ticks
 //   39-44   alternatives          bright plucks
-//   44-58   blackboard            lo-fi chalk ticks, steady build
-//   58-68   ending                boing, footsteps, final chord, fade
+//   44-58   workflow              lo-fi chalk ticks, steady build
+//   58-66   AIprite-Video         playful mechanical groove, shutter clicks
+//   66-74   ending                boing, footsteps, final chord, fade
 // Pure JS, no dependencies.
 //   node examples/make_promo_canvas_audio.mjs <out.wav>
 import { writeFileSync } from "node:fs"
 
 const SR = 44100
-const DUR = 68
+const DUR = 74
 const N = Math.floor(SR * DUR)
 const buf = new Float32Array(N) // dry bus
 const send = new Float32Array(N) // delay send bus
@@ -374,10 +375,10 @@ const chordAt = (t) => PROG[Math.floor(t / 2) % 4]
 const T = {
   open: 0, ocean: 6, drain: 13, timeline: 13.6, motive: 19, bomb: 24,
   gap: 27.3, boom: 27.5, intro: 28.5, limits: 34, alts: 39, board: 44,
-  end: 58, out: 68,
+  video: 58, end: 66, out: 74,
 }
 const MILESTONES = [13.89, 14.65, 15.41, 16.16, 16.92, 17.63]
-const CHALK = [46, 48, 50, 52, 54, 56]
+const CHALK = [45.6, 46.8, 48.0, 49.2, 50.4, 52.0, 54.4]
 const STEPS_AT = [35.5, 37.0]
 
 // ---- opening 0-6: sparse pads building, single plucks ----
@@ -506,6 +507,8 @@ pluck(31.0, 0.5, midi(79), 0.075)
 pluck(32.0, 1.0, midi(81), 0.08)
 
 // ---- limits 34-39: mechanical, stamps ----
+whoosh(33.88, 0.12)
+impact(34.0, 0.4)
 drone(34, 5, midi(38), 0.07)
 for (const t of STEPS_AT) stamp(t, 0.42)
 // dissonant stabs
@@ -533,20 +536,21 @@ pluck(41.5, 0.4, midi(79), 0.065)
 pluck(42.5, 1.2, midi(84), 0.07)
 
 // ---- blackboard 44-58: lo-fi chalk, steady build ----
+whoosh(43.88, 0.12)
+impact(44.0, 0.4)
 for (let b = 0; b < 7; b++) {
   const t0 = T.board + b * 2
   const ch = chordAt(t0)
   const lift = t0 >= 52 ? 1 : 0
-  for (const f of ch.tones) pad(t0, 1.9, f, 0.04, 720 + lift * 250, 0.3, 0.5)
+  for (const f of ch.tones) pad(t0, 1.9, f, 0.042 + lift * 0.008, 720 + lift * 250, 0.3, 0.5)
   // soft chalk plucks on quarters
   for (let q = 0; q < 4; q++) {
-    pluck(t0 + q * 0.5, 0.35, ch.tones[(q + 1) % 4] * (lift && q >= 2 ? 2 : 1), 0.038, 0.5)
+    pluck(t0 + q * 0.5, 0.35, ch.tones[(q + 1) % 4] * (lift && q >= 2 ? 2 : 1), 0.04, 0.5)
   }
-  if (b >= 2) {
-    kick(t0, 0.28)
-    kick(t0 + 1.0, 0.26)
-  }
-  if (b >= 3) {
+  // drums from the first bar so the section never dips
+  kick(t0, 0.28)
+  kick(t0 + 1.0, 0.26)
+  if (b >= 1) {
     clap(t0 + 1.0, 0.08)
     for (let e = 0; e < 8; e++) bass(t0 + e * 0.25, 0.18, ch.root, e % 2 === 0 ? 0.16 : 0.1)
   }
@@ -564,20 +568,45 @@ riser(57.0, 1.0, 0.12)
 whoosh(57.88, 0.13)
 impact(58.0, 0.45)
 
-// ---- ending 58-68: boing, footsteps, final chord ----
+// ---- AIprite-Video 58-66: playful mechanical groove ----
+for (let b = 0; b < 4; b++) {
+  const t0 = T.video + b * 2
+  const ch = chordAt(t0)
+  for (const f of ch.tones) pad(t0, 1.9, f, 0.05, 1200, 0.15, 0.4)
+  for (let e = 0; e < 8; e++) pluck(t0 + e * 0.25, 0.12, ch.tones[e % 4] * (e % 4 === 3 ? 2 : 1), 0.035, 0.8)
+  for (let q = 0; q < 4; q++) tick(t0 + q * 0.5, 0.032, 9000)
+  kick(t0, 0.3)
+  kick(t0 + 1.0, 0.28)
+  clap(t0 + 0.5, 0.09)
+  for (let s = 0; s < 8; s++) noiseHit(t0 + (s * 2) / 8, 0.03, s % 2 === 0 ? 0.022 : 0.011, 95, 10000, true)
+  for (let e = 0; e < 8; e++) bass(t0 + e * 0.25, 0.16, ch.root, e % 2 === 0 ? 0.17 : 0.1)
+}
+// camera-shutter clicks: one per card
+for (const t of [58.6, 60.4, 62.2]) {
+  tick(t, 0.09, 3200)
+  noiseHit(t, 0.05, 0.07, 90, 5000)
+}
+// little "render done" chime + riser into the ending
+pluck(64.4, 0.5, midi(84), 0.06, 1.1)
+pluck(64.9, 0.5, midi(88), 0.06, 1.1)
+riser(65.0, 1.0, 0.12)
+whoosh(65.88, 0.13)
+impact(66.0, 0.45)
+
+// ---- ending 66-74: boing, footsteps, final chord, fade ----
 // quiet bed under the boing/steps so the gaps don't read as signal dropouts
-pad(58.6, 3.4, CHORDS.G6.tones[0], 0.02, 900, 0.3, 1.2)
-pad(58.6, 3.4, CHORDS.G6.tones[1] * 2, 0.014, 1100, 0.35, 1.2)
-boing(59.2, 0.2)
-for (const t of [60.5, 60.9, 61.3, 61.7]) step(t, 0.13)
+pad(66.6, 3.4, CHORDS.G6.tones[0], 0.02, 900, 0.3, 1.2)
+pad(66.6, 3.4, CHORDS.G6.tones[1] * 2, 0.014, 1100, 0.35, 1.2)
+boing(67.2, 0.2)
+for (const t of [68.5, 68.9, 69.3, 69.7]) step(t, 0.13)
 // final warm chord + shimmer (brighter tops so the ending doesn't collapse to rumble)
 const fin = CHORDS.Am9
-pad(62.0, 4.0, fin.tones[0], 0.05, 1600, 0.4, 1.8)
-pad(62.0, 4.0, fin.tones[1], 0.045, 1600, 0.5, 1.8)
-pad(62.0, 4.0, fin.tones[2], 0.04, 1600, 0.6, 1.8)
-pad(62.0, 4.0, fin.tones[3] * 2, 0.03, 2000, 0.7, 1.8)
-bass(62.0, 3.0, fin.root, 0.14)
-for (let k = 0; k < 6; k++) pluck(62.6 + k * 0.45, 0.5, midi([88, 84, 81, 88, 91, 84][k]), 0.035, 1.3)
+pad(70.0, 3.4, fin.tones[0], 0.05, 1600, 0.4, 1.8)
+pad(70.0, 3.4, fin.tones[1], 0.045, 1600, 0.5, 1.8)
+pad(70.0, 3.4, fin.tones[2], 0.04, 1600, 0.6, 1.8)
+pad(70.0, 3.4, fin.tones[3] * 2, 0.03, 2000, 0.7, 1.8)
+bass(70.0, 2.8, fin.root, 0.14)
+for (let k = 0; k < 6; k++) pluck(70.6 + k * 0.4, 0.5, midi([88, 84, 81, 88, 91, 84][k]), 0.035, 1.3)
 
 // ---------------------------------------------------------------- delay ----
 
@@ -622,14 +651,29 @@ for (let i = 0; i < N; i++) {
 let sum = 0
 for (let i = 0; i < N; i++) sum += buf[i] * buf[i]
 const rms = Math.sqrt(sum / N)
-// loudness-first gain (~-16 LUFS territory), then a soft knee keeps true peaks in check
-const gain = rms > 0 ? 0.16 / rms : 1
+const gain = rms > 0 ? 0.205 / rms : 1
+for (let i = 0; i < N; i++) buf[i] *= gain
+
+// look-ahead brickwall limiter: instant attack, slow release, no hard clipping,
+// so the waveform keeps round tops and AAC has little to ring on
+const CEIL = 0.57
+const LA = Math.floor(0.002 * SR)
+const gr = new Float32Array(N)
+for (let i = 0; i < N; i++) {
+  let p = 0
+  const end = Math.min(N, i + LA)
+  for (let k = i; k < end; k++) {
+    const a = buf[k] < 0 ? -buf[k] : buf[k]
+    if (a > p) p = a
+  }
+  gr[i] = p > CEIL ? CEIL / p : 1
+}
+let g2 = 1
 const pcm = Buffer.alloc(N * 2)
 for (let i = 0; i < N; i++) {
-  let v = buf[i] * gain
-  if (v > 0.9) v = 0.9 + Math.tanh((v - 0.9) / 0.08) * 0.08
-  else if (v < -0.9) v = -0.9 + Math.tanh((v + 0.9) / 0.08) * 0.08
-  pcm.writeInt16LE(Math.round(clamp(v, -1, 1) * 32767), i * 2)
+  if (gr[i] < g2) g2 = gr[i]
+  else g2 += (gr[i] - g2) * 0.0012
+  pcm.writeInt16LE(Math.round(clamp(buf[i] * g2, -1, 1) * 32767), i * 2)
 }
 
 const header = Buffer.alloc(44)

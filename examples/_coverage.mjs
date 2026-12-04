@@ -1,0 +1,12 @@
+import { readFileSync } from "node:fs"
+const lua = readFileSync(new URL("./make_promo_canvas.lua", import.meta.url), "utf8")
+// only string literals that are drawn (text / textCenter / ltext / typed / labels)
+const literals = [...lua.matchAll(/"([^"\n]*)"/g)].map((m) => m[1])
+const all = literals.join("")
+const cjk = new Set([...all].filter((c) => c.codePointAt(0) >= 0x2e80))
+const gl = readFileSync(new URL("./aiprite_glyphs.lua", import.meta.url), "utf8")
+const have = new Set([...gl.matchAll(/G\[(\d+)\]/g)].map((m) => Number(m[1])))
+const missing = [...cjk].filter((c) => !have.has(c.codePointAt(0)))
+console.log("glyphs:", have.size)
+console.log("CJK chars:", cjk.size)
+console.log("missing:", missing.length ? missing.join("") : "(none)")

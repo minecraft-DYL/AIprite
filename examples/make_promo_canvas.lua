@@ -1,13 +1,14 @@
 -- AIprite promo v2 — built from the storyboard "aiprite宣传片.canvas".
--- 320x180 @ 15fps, 68 s, 1020 frames.
+-- 320x180 @ 15fps, 74 s, 1110 frames.
 --   0-6    opening: AI / PRITE mask reveal
---   6-24   origin: ocean + fish, drain, Aseprite timeline, motivation
+--   6-24   origin: ocean + fish writing, drain, Aseprite timeline, motivation
 --   24-34  intro: bomb, explosion, what this is
 --   34-44  limits: pixels only, where to go for illustrations
---   44-58  principle: Clawd writes the pipeline on a blackboard
---   58-68  ending: Dots jumps and leaves, GitHub URL
+--   44-58  workflow: prompt / agent / aseprite.run / self-check / deliver + loop
+--   58-66  AIprite-Video: assets + script -> Remotion -> mp4/gif
+--   66-74  ending: Dots jumps and leaves, both GitHub URLs
 local dir = os.getenv("AIPRITE_OUTPUT_DIR") or "."
-local W, H, FPS, N = 320, 180, 15, 1020
+local W, H, FPS, N = 320, 180, 15, 1110
 local T = 1 / FPS
 
 local C = {
@@ -184,8 +185,11 @@ do
 end
 
 local function isCJK(code)
-  return (code >= 0x2E80 and code <= 0x9FFF) or (code >= 0xFF00 and code <= 0xFFEF)
+  return (code >= 0x2E80 and code <= 0x9FFF) or (code >= 0x3000 and code <= 0x303F)
+      or (code >= 0xFF00 and code <= 0xFFEF) or code == 0xB7
 end
+
+local CJK_CELL, ASCII_CELL = 16, 7
 
 local function textWidth(str, scale)
   local w = 0
@@ -198,11 +202,13 @@ end
 local function text(img, str, x, y, scale, c, a)
   local hasCJK = false
   for _, code in utf8.codes(str) do if isCJK(code) then hasCJK = true break end end
+  -- ASCII glyphs are 7 rows; CJK cells are 16. Centre the short one against the tall one.
   local asciiDy = hasCJK and math.floor(4.5 * scale) or 0
   local cx = x
   for _, code in utf8.codes(str) do
     local ch = utf8.char(code)
-    local gl = FONT[ch]
+    -- lowercase ASCII has no glyphs of its own: fall back to the capital (small-caps)
+    local gl = FONT[ch] or FONT[ch:upper()]
     if gl then
       local ry = 0
       for row in gl:gmatch("[^|]+") do
@@ -235,6 +241,20 @@ end
 
 local function textCenter(img, str, y, scale, c, a)
   text(img, str, math.floor((W - textWidth(str, scale)) / 2), y, scale, c, a)
+end
+
+-- draw a line centred (both axes) inside a box; handles 16px CJK cells vs 7px ASCII
+local function anyCJK(str)
+  for _, code in utf8.codes(str) do
+    if isCJK(code) then return true end
+  end
+  return false
+end
+
+local function textInBox(img, str, bx, by, bw, bh, scale, c, a)
+  local tw = textWidth(str, scale)
+  local th = (anyCJK(str) and CJK_CELL or ASCII_CELL) * scale
+  text(img, str, bx + math.floor((bw - tw) / 2), by + math.floor((bh - th) / 2), scale, c, a)
 end
 
 -- typewriter helper: characters revealed over `dur` seconds
@@ -422,7 +442,7 @@ local function sceneOpen(img, t)
           local ch = utf8.char(code)
           local cw = isCJK(code) and 17 or 6
           local col = (ccx + cw / 2 < SPLIT) and C.black or C.white
-          text(img, ch, ccx, 122, 1, col)
+          text(img, ch, ccx, 122 + (isCJK(code) and 0 or 4), 1, col)
           ccx = ccx + cw
         end
       end
@@ -507,8 +527,32 @@ local FISH_B = {
   "......................",
 }
 
+-- flat silhouette, offset behind the fish for a drop shadow
+local FISH_SHADOW = {
+  f = { 6, 18, 28 }, d = { 6, 18, 28 }, o = { 6, 18, 28 }, l = { 6, 18, 28 },
+  t = { 6, 18, 28 }, w = { 6, 18, 28 }, k = { 6, 18, 28 },
+}
+
+-- the line the tail writes, char by char
+local CAPTION = "每个像素都有一段历史"
+local CAP_X0, CAP_Y = 75, 150
+
 local function drawFish(img, x, y, t)
-  sprite(img, math.floor(t * 3) % 2 == 0 and FISH_A or FISH_B, FPAL, x, y, 2)
+  sprite(img, math.floor(t * 3) % 2 == 0 and FISH_A or FISH_B, FPAL, x, y, 3)
+end
+
+-- only the characters the tail has already passed; the freshest ones flash bright
+local function drawTailCaption(img, tailX, tint)
+  local i = 0
+  for _, code in utf8.codes(CAPTION) do
+    i = i + 1
+    local cx = CAP_X0 + (i - 1) * 17
+    local center = cx + 8
+    if tailX >= center then
+      local fresh = tailX - center < 26
+      text(img, utf8.char(code), cx, CAP_Y, 1, fresh and { 236, 250, 255 } or tint)
+    end
+  end
 end
 
 local function sceneOrigin(img, t)
@@ -568,12 +612,40 @@ local function sceneOrigin(img, t)
         end
       end
     end
-    -- fish
-    local fx = math.floor(-24 + (t / 7) * (W + 60))
-    local fy = math.floor(78 + math.sin(t * 1.8) * 12)
+    -- fish: it swims in and writes the caption with its tail
+    local W0, W1 = 1.0, 5.2
+    local fx, fy
+    if t < W0 then
+      fx = -96 + (t / W0) * 176              -- swim in
+    elseif t < W1 then
+      fx = 80 + ((t - W0) / (W1 - W0)) * 172 -- steady writing pace
+    else
+      local k = t - W1
+      fx = 252 + k * k * 300                 -- dash off
+    end
+    fy = 114 + math.sin(t * 1.7) * 5
+
+    sprite(img, FISH_A, FISH_SHADOW, fx + 5, fy + 6, 3)
+    drawTailCaption(img, fx, { 150, 200, 220 })
     drawFish(img, fx, fy, t)
-    -- caption
-    if t > 0.8 then textCenter(img, "每个像素都有一段历史", 152, 1, { 150, 200, 220 }) end
+
+    -- ink flicking off the tail while it writes
+    if t > W0 and t < W1 + 0.3 then
+      local j = math.floor(t * 14)
+      for k = 0, 2 do
+        local ox = (k * 5 + j * 3) % 13
+        local oy = (k * 3 + j) % 5
+        img:drawPixel(fx - 2 - ox, CAP_Y - 2 + oy, rgba(k == 0 and C.white or { 120, 200, 232 }))
+      end
+    end
+
+    -- bubbles trailing from the mouth
+    for i = 1, 4 do
+      local ph = (t * 0.55 + i * 0.27) % 1
+      local bx = fx + 60 + math.floor(math.sin(t * 2 + i) * 3)
+      local by = fy + 12 - math.floor(ph * 26)
+      disc(img, bx, by, i % 2 == 0 and 1 or 0, { 150, 216, 240 })
+    end
   elseif t < 7.6 then
     -- ---------------- drain ----------------
     img:drawImage(oceanGrad)
@@ -606,24 +678,23 @@ local function sceneOrigin(img, t)
       end
     end
     if u > 4.4 then
-      textCenter(img, "但那时还没有人做", 146, 1, C.dim)
+      textCenter(img, "但那时还没有人做像AIprite一样的插件", 146, 1, C.dim)
     end
   else
     -- ---------------- motivation ----------------
     img:clear(rgba(C.bg0))
     local u = t - 13
     if u < 1.7 then
-      textCenter(img, typed("如果这样的插件存在", u, 0.8), 64, 1, C.dim)
-      textCenter(img, typed("我们会做得更好", u - 0.6, 0.8), 92, 2, C.white)
+      textCenter(img, typed("没有人做", u, 0.6), 64, 1, C.dim)
+      textCenter(img, typed("那就自己动手", u - 0.5, 0.8), 92, 2, C.white)
     elseif u < 3.3 then
       local v = u - 1.7
-      textCenter(img, typed("它并不存在", v, 0.6), 64, 1, C.dim)
-      textCenter(img, typed("所以我们做了", v - 0.5, 0.7), 92, 2, C.cyan)
+      textCenter(img, typed("所以我们做了", v, 0.7), 92, 2, C.cyan)
     else
       local v = u - 3.3
-      textCenter(img, typed("没有别的插件", v, 0.6), 62, 3, C.white)
-      textCenter(img, typed("能做到这些", v - 0.5, 0.5), 98, 3, C.white)
-      if v > 1.0 then textCenter(img, "直到现在。", 140, 2, C.cyan) end
+      textCenter(img, typed("没有别的插件", v, 0.6), 40, 3, C.white)
+      textCenter(img, typed("能做到这些", v - 0.5, 0.5), 92, 3, C.white)
+      if v > 1.0 then textCenter(img, "直到现在。", 148, 2, C.cyan) end
     end
   end
 end
@@ -678,9 +749,6 @@ local function sceneBomb(img, t)
     local dx = 0
     if t > 0.8 then dx = math.floor(math.sin(t * 40) * shake) end
     drawBomb(img, 160 + dx, cy, t)
-    if t > 0.9 then
-      textCenter(img, "这个插件本不存在", 24, 1, C.dim)
-    end
     if t > 1.4 then
       -- countdown 3 -> 2 -> 1, one step every 0.7 s
       local remain = 3 - math.floor((t - 1.4) / 0.7)
@@ -733,8 +801,8 @@ local function sceneBomb(img, t)
       for i, ch in ipairs(chips) do
         local appear = clampv((v - (i - 1) * 0.35) / 0.4, 0, 1)
         if appear > 0 then
-          frameRect(img, cx, 104, textWidth(ch[1], 1) + 10, 15, C.dim, 1)
-          text(img, ch[1], cx + 5, 108, 1, ch[2])
+          frameRect(img, cx, 102, textWidth(ch[1], 1) + 10, 19, C.dim, 1)
+          textInBox(img, ch[1], cx, 102, textWidth(ch[1], 1) + 10, 19, 1, ch[2])
         end
         cx = cx + textWidth(ch[1], 1) + 18
         if i < 3 then
@@ -809,9 +877,9 @@ local function sceneLimits(img, t)
   else
     -- alternatives
     local u = t - 5
-    textCenter(img, typed("需要插画?", u, 0.6), 34, 2, C.white)
+    textCenter(img, typed("需要插画?", u, 0.6), 28, 2, C.white)
     if u > 0.8 then
-      textCenter(img, "本插件只画像素", 58, 1, C.dim)
+      textCenter(img, "本插件只画像素", 66, 1, C.dim)
     end
     local boxes = { "GPT-IMAGE", "SEED", "DOUBAO" }
     local bw, gap = 88, 14
@@ -821,10 +889,10 @@ local function sceneLimits(img, t)
       local appear = clampv((u - 1.0 - (i - 1) * 0.25) / 0.3, 0, 1)
       if appear > 0 then
         local x = bx + (i - 1) * (bw + gap)
-        local y = 86 + math.floor((1 - appear) * 10)
+        local y = 94 + math.floor((1 - appear) * 10)
         frameRect(img, x, y, bw, 24, C.dim, 1)
         text(img, name, x + math.floor((bw - textWidth(name, 1)) / 2), y + 9, 1, C.text)
-        arrow(img, W / 2, 74, x + bw / 2, y - 4, C.dim, 3)
+        arrow(img, W / 2, 86, x + bw / 2, y - 4, C.dim, 3)
       end
     end
     if u > 2.6 then
@@ -834,19 +902,55 @@ local function sceneLimits(img, t)
 end
 
 -- ---------------------------------------------------------------- scene 5 ----
--- Principle: Clawd writes the pipeline on a blackboard.
+-- Workflow: the loop the agent actually runs (prompt -> code -> render -> check).
 
-local STEPS = {
-  { x = 24, y = 44, w = 64, label = "提示词" },
-  { x = 108, y = 44, w = 64, label = "智能体" },
-  { x = 192, y = 44, w = 88, label = "ASEPRITE.RUN" },
-  { x = 192, y = 108, w = 88, label = "ASEPRITE" },
-  { x = 108, y = 108, w = 64, label = "PNG" },
-  { x = 24, y = 108, w = 64, label = "自检" },
+local FLOW = {
+  { x = 24,  y = 50,  w = 64, label = "提示词",       at = 1.6 },
+  { x = 104, y = 50,  w = 64, label = "智能体",       at = 2.8 },
+  { x = 184, y = 50,  w = 88, label = "ASEPRITE.RUN", at = 4.0 },
+  { x = 196, y = 104, w = 64, label = "自检",         at = 5.2 },
+  { x = 104, y = 104, w = 64, label = "交付",         at = 6.4 },
 }
-local STEP_AT = { 2.0, 3.4, 4.8, 6.2, 7.6, 9.0 }
+local CHALK = { 180, 196, 176 }
 
-local function scenePrinciple(img, t)
+local function chalkBox(img, x, y, w, h, reveal, col)
+  if reveal <= 0 then return end
+  local per = (w + h) * 2
+  local n = math.floor(per * clampv(reveal, 0, 1))
+  for k = 0, n - 1 do
+    local d = k % per
+    local px, py
+    if d < w then px, py = x + d, y
+    elseif d < w + h then px, py = x + w, y + (d - w)
+    elseif d < w * 2 + h then px, py = x + w - (d - w - h), y + h
+    else px, py = x, y + h - (d - w * 2 - h) end
+    img:drawPixel(px, py, rgba(col))
+  end
+end
+
+-- feedback path: down out of 自检, along the bottom, up between the boxes, into 智能体
+local LOOP_PTS = { { 228, 126 }, { 228, 142 }, { 180, 142 }, { 180, 82 }, { 136, 82 }, { 136, 72 } }
+
+local function loopPoint(p)
+  local total = 0
+  for i = 1, #LOOP_PTS - 1 do
+    total = total + math.abs(LOOP_PTS[i + 1][1] - LOOP_PTS[i][1]) + math.abs(LOOP_PTS[i + 1][2] - LOOP_PTS[i][2])
+  end
+  local dist = clampv(p, 0, 1) * total
+  for i = 1, #LOOP_PTS - 1 do
+    local dx = LOOP_PTS[i + 1][1] - LOOP_PTS[i][1]
+    local dy = LOOP_PTS[i + 1][2] - LOOP_PTS[i][2]
+    local len = math.abs(dx) + math.abs(dy)
+    if dist <= len then
+      local u = len == 0 and 0 or dist / len
+      return math.floor(LOOP_PTS[i][1] + dx * u), math.floor(LOOP_PTS[i][2] + dy * u)
+    end
+    dist = dist - len
+  end
+  return LOOP_PTS[#LOOP_PTS][1], LOOP_PTS[#LOOP_PTS][2]
+end
+
+local function sceneFlow(img, t)
   img:clear(rgba(C.bg0))
 
   -- board
@@ -857,66 +961,168 @@ local function scenePrinciple(img, t)
   -- chalk tray
   rect(img, 70, 163, 180, 4, C.wood)
 
-  -- title
-  textCenter(img, "工作原理", 22, 1, { 120, 170, 140 })
-
-  -- steps appear one by one
-  local written = 0
-  for i, at in ipairs(STEP_AT) do
-    if t >= at then written = i end
+  -- title + the claim the diagram has to earn
+  textCenter(img, "工作流", 17, 1, { 120, 170, 140 })
+  if t > 0.7 then
+    textCenter(img, "完整 LUA API / 任意命令", 33, 1, C.cyan)
   end
-  for i = 1, written do
-    local s = STEPS[i]
-    local age = t - STEP_AT[i]
-    local reveal = clampv(age / 0.35, 0, 1)
-    -- rough chalk box: draw as dashes to look hand-written
-    local w = s.w
-    local h = 16
-    local y = s.y
-    local n = math.max(1, math.floor((w + h) * 2 * reveal))
-    for k = 0, n do
-      local per = (w + h) * 2
-      local d = k % per
-      if d < w then
-        img:drawPixel(s.x + d, y, rgba({ 226, 236, 220 }))
-      elseif d < w + h then
-        img:drawPixel(s.x + w, y + (d - w), rgba({ 226, 236, 220 }))
-      elseif d < w * 2 + h then
-        img:drawPixel(s.x + w - (d - w - h), y + h, rgba({ 226, 236, 220 }))
-      else
-        img:drawPixel(s.x, y + h - (d - w * 2 - h), rgba({ 226, 236, 220 }))
-      end
+
+  -- the five boxes, chalk-drawn one by one
+  local passed = t > 9.4
+  for i, s in ipairs(FLOW) do
+    local age = t - s.at
+    if age > 0 then
+      local isDeliver = (i == 5)
+      local col = (isDeliver and passed) and C.green or { 226, 236, 220 }
+      chalkBox(img, s.x, s.y, s.w, 22, age / 0.35, col)
+      local lbl = typed(s.label, age - 0.15, 0.3)
+      -- centre against the full label so typewriting never shifts it sideways
+      local tx = s.x + math.floor((s.w - textWidth(s.label, 1)) / 2)
+      local ty = s.y + 3 + (anyCJK(s.label) and 0 or 4)
+      text(img, lbl, tx, ty, 1, (isDeliver and passed) and C.green or { 236, 242, 228 })
     end
-    local label = typed(s.label, age - 0.15, 0.3)
-    text(img, label, s.x + math.floor((w - textWidth(s.label, 1)) / 2), y + 5, 1, { 236, 242, 228 })
   end
 
   -- arrows
   local function arrowAt(idx, x0, y0, x1, y1)
-    if t >= STEP_AT[idx] + 0.25 then
-      arrow(img, x0, y0, x1, y1, { 180, 196, 176 }, 3)
+    if t >= FLOW[idx].at + 0.3 then
+      arrow(img, x0, y0, x1, y1, CHALK, 3)
     end
   end
-  arrowAt(2, 88, 52, 106, 52)
-  arrowAt(3, 172, 52, 190, 52)
-  arrowAt(4, 236, 62, 236, 106)
-  arrowAt(5, 190, 116, 174, 116)
-  arrowAt(6, 106, 116, 90, 116)
-  if t >= STEP_AT[6] + 0.4 then
-    -- loop back to the agent
-    line(img, 40, 106, 40, 74, { 180, 196, 176 })
-    line(img, 40, 74, 128, 74, { 180, 196, 176 })
-    arrow(img, 128, 74, 140, 66, { 180, 196, 176 }, 3)
-    text(img, "迭代", 60, 66, 1, { 160, 186, 158 })
+  arrowAt(2, 90, 61, 102, 61)
+  arrowAt(3, 170, 61, 182, 61)
+  arrowAt(4, 228, 73, 228, 102)
+  arrowAt(5, 194, 115, 170, 115)
+
+  -- feedback loop: check -> rewrite code -> re-run
+  local lp = clampv((t - 7.9) / 1.4, 0, 1)
+  if lp > 0 then
+    local total = 0
+    for i = 1, #LOOP_PTS - 1 do
+      total = total + math.abs(LOOP_PTS[i + 1][1] - LOOP_PTS[i][1]) + math.abs(LOOP_PTS[i + 1][2] - LOOP_PTS[i][2])
+    end
+    local drawn = total * lp
+    for i = 1, #LOOP_PTS - 1 do
+      local dx = LOOP_PTS[i + 1][1] - LOOP_PTS[i][1]
+      local dy = LOOP_PTS[i + 1][2] - LOOP_PTS[i][2]
+      local len = math.abs(dx) + math.abs(dy)
+      local use = math.min(len, drawn)
+      if use > 0 then
+        local ux = dx == 0 and 0 or (dx > 0 and 1 or -1)
+        local uy = dy == 0 and 0 or (dy > 0 and 1 or -1)
+        line(img, LOOP_PTS[i][1], LOOP_PTS[i][2],
+             math.floor(LOOP_PTS[i][1] + ux * use), math.floor(LOOP_PTS[i][2] + uy * use), CHALK)
+      end
+      drawn = drawn - len
+      if drawn <= 0 then break end
+    end
+    if lp >= 1 then
+      arrow(img, 136, 82, 136, 71, CHALK, 3)
+      textCenter(img, "不通过就改代码", 143, 1, { 170, 196, 176 })
+    else
+      local dx, dy = loopPoint(lp)
+      rect(img, dx - 1, dy - 1, 3, 3, C.cyan)
+    end
   end
 
-  if t > 10.5 then
-    textCenter(img, "完整 LUA API / 任意命令", 34, 1, C.cyan)
+  -- clean pass: tick inside the delivery box
+  if passed then
+    line(img, 157, 114, 159, 117, C.green)
+    line(img, 159, 117, 164, 109, C.green)
   end
 end
 
 -- ---------------------------------------------------------------- scene 6 ----
--- Ending: Dots jumps, walks away, GitHub URL.
+-- AIprite-Video: AIprite's assets + a script -> Remotion -> mp4/gif.
+
+local function sceneVideo(img, t)
+  img:clear(rgba({ 10, 12, 18 }))
+  for y = 0, H - 1, 8 do
+    for x = 0, W - 1, 8 do img:drawPixel(x, y, rgba({ 16, 19, 28 })) end
+  end
+
+  -- title
+  textCenter(img, "AIPRITE-VIDEO", 12, 2, C.white)
+  local tw = textWidth("AIPRITE-VIDEO", 2)
+  rect(img, math.floor((W - tw) / 2), 31, math.floor(tw * clampv((t - 0.2) / 0.8, 0, 1)), 1, C.purple)
+
+  local cards = {
+    { x = 20,  label = "素材",   at = 0.6 },
+    { x = 118, label = "时间轴", at = 2.2 },
+    { x = 216, label = "成片",   at = 3.8 },
+  }
+  local cw, ch, cy = 84, 96, 40
+
+  for i, cd in ipairs(cards) do
+    local age = t - cd.at
+    if age > 0 then
+      local slide = math.floor((1 - clampv(age / 0.3, 0, 1)) * 10)
+      local x, y = cd.x, cy + slide
+      rect(img, x, y, cw, ch, { 16, 19, 28 })
+      frameRect(img, x, y, cw, ch, i == 3 and C.purple or { 56, 64, 90 }, 1)
+
+      if i == 1 then
+        -- the sprite AIprite drew
+        local bob = math.floor(math.sin(t * 3) * 2)
+        sprite(img, FISH_A, FISH_SHADOW, x + 22, y + 24 + bob, 2)
+        sprite(img, math.floor(t * 3) % 2 == 0 and FISH_A or FISH_B, FPAL, x + 20, y + 22 + bob, 2)
+      elseif i == 2 then
+        -- keyframe strip with a sweeping playhead
+        local ly = y + 36
+        rect(img, x + 10, ly, cw - 20, 1, { 72, 82, 110 })
+        for k = 1, 3 do
+          local kx = x + 14 + (k - 1) * 24
+          local on = (math.floor(t * 2) % 3) + 1 == k
+          disc(img, kx, ly, on and 4 or 3, on and C.purple or { 70, 80, 108 })
+        end
+        local ph = x + 12 + math.floor(((t - 1) * 30) % (cw - 24))
+        rect(img, ph, ly - 12, 1, 25, C.cyan)
+        -- preview of the keyframed sprite
+        local kk = (math.floor(t * 1.5) % 3) + 1
+        rect(img, x + 24, y + 14, 36, 16, { 26, 30, 44 })
+        frameRect(img, x + 24, y + 14, 36, 16, { 90, 100, 130 }, 1)
+        textInBox(img, tostring(kk), x + 24, y + 14, 36, 16, 1, C.text)
+      elseif i == 3 then
+        -- rendered clip: sprockets + big play button + progress
+        local fx0, fy0, fw, fh = x + 10, y + 14, 64, 34
+        rect(img, fx0, fy0, fw, fh, { 6, 8, 14 })
+        frameRect(img, fx0, fy0, fw, fh, { 90, 100, 130 }, 1)
+        for sx = fx0 + 4, fx0 + fw - 4, 8 do
+          rect(img, sx, fy0 - 3, 3, 2, { 70, 80, 108 })
+          rect(img, sx, fy0 + fh + 1, 3, 2, { 70, 80, 108 })
+        end
+        local pcx, pcy = fx0 + fw / 2, fy0 + fh / 2
+        disc(img, pcx, pcy, 12, { 0, 0, 0 })
+        ring(img, pcx, pcy, 11, C.white)
+        -- play triangle: right-pointing, nudged 1px right of centre (optical centring)
+        for dy2 = -5, 5 do
+          local w2 = 6 - math.abs(dy2)
+          rect(img, pcx - 1, pcy + dy2, w2, 1, C.white)
+        end
+        local pb = clampv((t - 4.6) / 2.2, 0, 1)
+        rect(img, fx0, fy0 + fh + 5, fw, 2, { 40, 46, 66 })
+        rect(img, fx0, fy0 + fh + 5, math.floor(fw * pb), 2, C.purple)
+      end
+
+      textInBox(img, cd.label, x, y + ch - 20, cw, 16, 1, C.text)
+    end
+
+    if i < 3 and t > cards[i + 1].at + 0.2 then
+      arrow(img, cd.x + cw + 2, cy + 46, cards[i + 1].x - 4, cy + 46, { 100, 110, 140 }, 3)
+    end
+  end
+
+  if t > 4.6 then
+    textCenter(img, "画好的素材，直接变成视频", 146, 1, { 170, 200, 220 })
+  end
+  if t > 6.2 then
+    local u = clampv((t - 6.2) / 0.4, 0, 1)
+    rect(img, math.floor((W - 170) / 2), 140, math.floor(170 * u), 1, C.purple)
+  end
+end
+
+-- ---------------------------------------------------------------- scene 7 ----
+-- Ending: Dots jumps, walks away, both GitHub URLs.
 
 local function sceneEnd(img, t)
   img:clear(rgba(C.bg0))
@@ -925,17 +1131,17 @@ local function sceneEnd(img, t)
   local dx = 40
   local dy = 118
   local sq = 1
-  if t < 0.9 then
-    dx = math.floor(-30 + (t / 0.9) * 90)
-  elseif t < 1.2 then
+  if t < 0.7 then
+    dx = math.floor(-30 + (t / 0.7) * 90)
+  elseif t < 0.9 then
     dx = 60
-  elseif t < 1.9 then
-    local p = (t - 1.2) / 0.7
+  elseif t < 1.5 then
+    local p = (t - 0.9) / 0.6
     dx = 60 + math.floor(p * 10)
     dy = 118 - math.floor(math.sin(p * math.pi) * 26)
     sq = 1 + math.sin(p * math.pi) * 0.15
-  elseif t < 4.0 then
-    dx = 70 + math.floor((t - 1.9) * 70)
+  elseif t < 2.6 then
+    dx = 70 + math.floor((t - 1.5) * 70)
   else
     dx = 400
   end
@@ -945,29 +1151,29 @@ local function sceneEnd(img, t)
     local h = math.floor(base * scl / sq)
     sprite(img, DOTS, DPAL, dx, dy + (base * scl - h), scl)
     -- footprint
-    if t > 1.9 and t < 4.0 and math.floor(t * 8) % 2 == 0 then
+    if t > 1.5 and t < 2.6 and math.floor(t * 8) % 2 == 0 then
       rect(img, dx - 6, 148, 4, 2, C.dim)
     end
   end
 
   -- URL
-  if t > 4.2 then
-    local u = t - 4.2
+  if t > 2.9 then
+    local u = t - 2.9
     textCenter(img, typed("开源", u, 0.5), 34, 2, C.cyan)
     local url = "GITHUB.COM/MINECRAFT-DYL/AIPRITE"
-    local shown = typed(url, u - 0.4, 1.2)
+    local shown = typed(url, u - 0.4, 1.0)
     local uw = textWidth(url, 1)
     local ux = math.floor((W - uw) / 2)
     text(img, shown, ux, 78, 1, C.text)
-    if u > 1.6 and math.floor(t * 3) % 2 == 0 then
+    if u > 1.4 and math.floor(t * 3) % 2 == 0 then
       rect(img, ux + textWidth(shown, 1) + 3, 78, 5, 7, C.cyan)
     end
-    if u > 1.9 then
+    if u > 1.6 then
       -- the companion video plugin repo
       local url2 = "GITHUB.COM/MINECRAFT-DYL/AIPRITE-VIDEO"
-      local shown2 = typed(url2, u - 1.9, 1.2)
+      local shown2 = typed(url2, u - 1.6, 1.0)
       text(img, shown2, math.floor((W - textWidth(url2, 1)) / 2), 100, 1, C.dim)
-      if u > 3.2 then
+      if u > 2.9 then
         textCenter(img, "视频也能用 AI 画了", 122, 1, { 120, 170, 140 })
       end
     end
@@ -985,7 +1191,7 @@ end
 
 -- ---------------------------------------------------------------- compositor ----
 
-local SCENE_STARTS = { 91, 361, 511, 661, 871 }
+local SCENE_STARTS = { 91, 361, 511, 661, 871, 991 }
 local SUB_CUTS = { 196, 205, 286, 413, 548, 586 }
 
 local canvas = Image(W, H, ColorMode.RGB)
@@ -1072,9 +1278,11 @@ for f = 1, N do
   elseif t < 44 then
     sceneLimits(canvas, t - 34)
   elseif t < 58 then
-    scenePrinciple(canvas, t - 44)
+    sceneFlow(canvas, t - 44)
+  elseif t < 66 then
+    sceneVideo(canvas, t - 58)
   else
-    sceneEnd(canvas, t - 58)
+    sceneEnd(canvas, t - 66)
   end
   compose(img, f)
   s.frames[f].duration = T
