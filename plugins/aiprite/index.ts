@@ -198,6 +198,113 @@ async function runLua(script: string, timeoutMs: number): Promise<{ code: number
   }
 }
 
+// ------------------------------------------------------- reference helpers ----
+
+// Lua that flattens the first frame of an image into `img` (RGB) and prints a
+// size/palette/ASCII-grid report. Shared by analyze / pixelize / compare so the
+// model always "sees" references the same way: chars 1-9A-F map to PALETTE lines.
+function flattenAndReportLua(
+  fileExpr: string,
+  maxCols: number,
+  nColors: number,
+  tag: string,
+  extra = "",
+): string {
+  return `
+do
+  local SRC = ${fileExpr}
+  local MAXCOLS, NC = ${maxCols}, ${nColors}
+  local s = app.open(SRC)
+  local img = Image(s.width, s.height, ColorMode.RGB)
+  for _, layer in ipairs(s.layers) do
+    if layer.isVisible then
+      local cel = layer:cel(1)
+      if cel and cel.image then img:drawImage(cel.image, cel.position.x, cel.position.y, layer.opacity) end
+    end
+  end
+  local w, h = img.width, img.height
+  local pc = app.pixelColor
+  -- 1) colour census on a 5-bit-per-channel grid (32768 buckets)
+  local step = math.max(1, math.floor(math.sqrt(w * h / 60000)))
+  local buckets, total = {}, 0
+  for y = 0, h - 1, step do
+    for x = 0, w - 1, step do
+      local c = img:getPixel(x, y)
+      if pc.rgbaA(c) >= 128 then
+        local key = math.floor(pc.rgbaR(c) / 8) * 1024 + math.floor(pc.rgbaG(c) / 8) * 32 + math.floor(pc.rgbaB(c) / 8)
+        buckets[key] = (buckets[key] or 0) + 1
+        total = total + 1
+      end
+    end
+  end
+  local top = {}
+  for _ = 1, math.min(NC, 16) do
+    local bk, bc = nil, -1
+    for k, n in pairs(buckets) do if n > bc then bk, bc = k, n end end
+    if not bk then break end
+    buckets[bk] = nil
+    top[#top + 1] = {
+      r = math.floor(bk / 1024) * 8 + 4,
+      g = math.floor(bk % 1024 / 32) * 8 + 4,
+      b = bk % 32 * 8 + 4,
+      n = bc,
+    }
+  end
+  local function nearest(r, g, b)
+    local best, bd = 1, 1e9
+    for i, p in ipairs(top) do
+      local d = (r - p.r) * (r - p.r) + (g - p.g) * (g - p.g) + (b - p.b) * (b - p.b)
+      if d < bd then bd, best = d, i end
+    end
+    return best
+  end
+  local CH = "123456789ABCDEF"
+  local function hex(p) return string.format("%02X%02X%02X", p.r, p.g, p.b) end
+  print(("%s SIZE %dx%d colors~%d sampleStep=%d"):format(${JSON.stringify(tag)}, w, h, #top, step))
+  local pal = {}
+  for i, p in ipairs(top) do
+    pal[#pal + 1] = CH:sub(i, i) .. "=" .. hex(p) .. " " .. math.floor(p.n * 100 / math.max(1, total)) .. "%"
+  end
+  print(("%s PALETTE %s"):format(${JSON.stringify(tag)}, table.concat(pal, " ")))
+  -- 2) ASCII grid: average colour per cell -> nearest palette char
+  local cols = math.min(MAXCOLS, w)
+  local rows = math.max(1, math.min(60, math.floor(h * cols / w + 0.5)))
+  local acc, n = {}, {}
+  for i = 1, cols * rows do acc[i] = { 0, 0, 0 } n[i] = 0 end
+  for y = 0, h - 1 do
+    local gy = math.min(rows - 1, math.floor(y * rows / h))
+    local rowOff = gy * cols
+    for x = 0, w - 1 do
+      local gx = math.min(cols - 1, math.floor(x * cols / w))
+      local i = rowOff + gx + 1
+      local c = img:getPixel(x, y)
+      if pc.rgbaA(c) >= 128 then
+        local a = acc[i]
+        a[1] = a[1] + pc.rgbaR(c) a[2] = a[2] + pc.rgbaG(c) a[3] = a[3] + pc.rgbaB(c)
+        n[i] = n[i] + 1
+      end
+    end
+  end
+  print(("%s GRID %dx%d"):format(${JSON.stringify(tag)}, cols, rows))
+  for gy = 0, rows - 1 do
+    local line = {}
+    for gx = 0, cols - 1 do
+      local i = gy * cols + gx + 1
+      if n[i] == 0 then line[#line + 1] = "."
+      else
+        local a = acc[i]
+        local idx = nearest(a[1] / n[i], a[2] / n[i], a[3] / n[i])
+        line[#line + 1] = CH:sub(idx, idx)
+      end
+    end
+    print(table.concat(line))
+  end
+  ${extra}
+  s:close()
+end
+`
+}
+
 // ---------------------------------------------------------------- plugin ----
 
 export default {
@@ -345,6 +452,257 @@ s:close()
               `config file: ${CFG_FILE}`,
             ].join("\n"),
           }
+        },
+      })
+
+      // -- analyze: read a reference image the way the model can understand --
+      editor.add({
+        name: "analyze",
+        description:
+          "Analyze a reference image so the model can IMITATE it: dominant palette (hex + share) " +
+          "and an ASCII pixel grid (chars 1-9A-F = palette entries, . = transparent). " +
+          "Use before drawing anything the user gave as reference, or after aseprite.fetch.",
+        input: {
+          type: "object",
+          properties: {
+            file: { type: "string", description: "path to a png/gif/jpg/webp reference image" },
+            max_cols: { type: "integer", description: "ASCII grid width, default 40 (max 60)" },
+            colors: { type: "integer", description: "palette size to extract, default 16 (max 16)" },
+          },
+          required: ["file"],
+          additionalProperties: false,
+        },
+        options: { namespace: "aseprite", codemode: true },
+        execute: async (input: any) => {
+          const file = String(input.file || "")
+          if (!(await exists(file))) return { content: "ERROR: file not found: " + file }
+          const maxCols = Math.min(60, Math.max(8, Number(input.max_cols) > 0 ? Math.floor(Number(input.max_cols)) : 40))
+          const colors = Math.min(16, Math.max(2, Number(input.colors) > 0 ? Math.floor(Number(input.colors)) : 16))
+          const { code, output } = await runLua(flattenAndReportLua(JSON.stringify(file), maxCols, colors, "REF"), 120000)
+          return { content: (code === 0 ? "" : `exit=${code}\n`) + output }
+        },
+      })
+
+      // -- pixelize: turn ANY image into a limited-palette pixel draft --------
+      editor.add({
+        name: "pixelize",
+        description:
+          "Downsample any image (photo / big art / screenshot) to a small limited-palette pixel-art " +
+          "draft: nearest-palette quantization at target size, saved as PNG, plus the same " +
+          "palette+ASCII report as analyze. Use it as the base layer, then redraw/refine on top.",
+        input: {
+          type: "object",
+          properties: {
+            file: { type: "string", description: "path to the source image" },
+            width: { type: "integer", description: "target width in pixels, default 48 (max 256)" },
+            height: { type: "integer", description: "target height; default: keep aspect ratio" },
+            colors: { type: "integer", description: "palette size, default 16 (max 16)" },
+            out: { type: "string", description: "output PNG name (saved under the output dir)" },
+          },
+          required: ["file"],
+          additionalProperties: false,
+        },
+        options: { namespace: "aseprite", codemode: true },
+        execute: async (input: any) => {
+          const file = String(input.file || "")
+          if (!(await exists(file))) return { content: "ERROR: file not found: " + file }
+          const outW = Math.min(256, Math.max(8, Number(input.width) > 0 ? Math.floor(Number(input.width)) : 48))
+          const colors = Math.min(16, Math.max(2, Number(input.colors) > 0 ? Math.floor(Number(input.colors)) : 16))
+          const outName =
+            String(input.out || "").replace(/[^\w.-]+/g, "_").trim() ||
+            path.basename(file).replace(/\.[^.]+$/, "") + `_px${outW}`
+          const outPng = path.join(config.outputDir, outName + ".png")
+          await fs.mkdir(config.outputDir, { recursive: true })
+          // height: explicit, or derive from source aspect ratio inside Lua
+          const lua = `
+do
+  local SRC, OUTW, NC, OUT = ${JSON.stringify(file)}, ${outW}, ${colors}, ${JSON.stringify(outPng)}
+  local HEIGHT = ${Number(input.height) > 0 ? Math.floor(Number(input.height)) : "nil"}
+  local s = app.open(SRC)
+  local pc = app.pixelColor
+  local src = Image(s.width, s.height, ColorMode.RGB)
+  for _, layer in ipairs(s.layers) do
+    if layer.isVisible then
+      local cel = layer:cel(1)
+      if cel and cel.image then src:drawImage(cel.image, cel.position.x, cel.position.y, layer.opacity) end
+    end
+  end
+  local sw, sh = src.width, src.height
+  local ow = OUTW
+  local oh = HEIGHT or math.max(1, math.floor(sh * ow / sw + 0.5))
+  -- average downsampling
+  local acc, n = {}, {}
+  for i = 1, ow * oh do acc[i] = { 0, 0, 0 } n[i] = 0 end
+  for y = 0, sh - 1 do
+    local gy = math.min(oh - 1, math.floor(y * oh / sh))
+    local rowOff = gy * ow
+    for x = 0, sw - 1 do
+      local gx = math.min(ow - 1, math.floor(x * ow / sw))
+      local i = rowOff + gx + 1
+      local c = src:getPixel(x, y)
+      if pc.rgbaA(c) >= 128 then
+        local a = acc[i]
+        a[1] = a[1] + pc.rgbaR(c) a[2] = a[2] + pc.rgbaG(c) a[3] = a[3] + pc.rgbaB(c)
+        n[i] = n[i] + 1
+      end
+    end
+  end
+  -- palette: top-NC buckets over the DOWNSAMPLED image (what actually shows)
+  local buckets, total = {}, 0
+  for i = 1, ow * oh do
+    if n[i] > 0 then
+      local a = acc[i]
+      local key = math.floor(a[1] / n[i] / 8) * 1024 + math.floor(a[2] / n[i] / 8) * 32 + math.floor(a[3] / n[i] / 8)
+      buckets[key] = (buckets[key] or 0) + n[i]
+      total = total + n[i]
+    end
+  end
+  local top = {}
+  for _ = 1, NC do
+    local bk, bc = nil, -1
+    for k, v in pairs(buckets) do if v > bc then bk, bc = k, v end end
+    if not bk then break end
+    buckets[bk] = nil
+    top[#top + 1] = { r = math.floor(bk / 1024) * 8 + 4, g = math.floor(bk % 1024 / 32) * 8 + 4, b = bk % 32 * 8 + 4 }
+  end
+  local function nearest(r, g, b)
+    local best, bd = 1, 1e9
+    for i, p in ipairs(top) do
+      local d = (r - p.r) * (r - p.r) + (g - p.g) * (g - p.g) + (b - p.b) * (b - p.b)
+      if d < bd then bd, best = d, i end
+    end
+    return best
+  end
+  local CH = "123456789ABCDEF"
+  -- quantized draft sprite
+  local sp = Sprite(ow, oh, ColorMode.RGB)
+  local img = Image(ow, oh, ColorMode.RGB)
+  for gy = 0, oh - 1 do
+    for gx = 0, ow - 1 do
+      local i = gy * ow + gx + 1
+      if n[i] == 0 then
+        img:drawPixel(gx, gy, pc.rgba(0, 0, 0, 0))
+      else
+        local a = acc[i]
+        local p = top[nearest(a[1] / n[i], a[2] / n[i], a[3] / n[i])]
+        img:drawPixel(gx, gy, pc.rgba(p.r, p.g, p.b, 255))
+      end
+    end
+  end
+  sp.layers[1]:cel(1).image:drawImage(img)
+  sp:saveCopyAs(OUT)
+  -- report: palette + grid of the QUANTIZED result
+  local pal = {}
+  for i, p in ipairs(top) do
+    pal[#pal + 1] = CH:sub(i, i) .. "=" .. string.format("%02X%02X%02X", p.r, p.g, p.b)
+  end
+  print(("PX SIZE %dx%d"):format(ow, oh))
+  print(("PX PALETTE %s"):format(table.concat(pal, " ")))
+  print(("PX SAVED %s"):format(OUT))
+  for gy = 0, oh - 1 do
+    local line = {}
+    for gx = 0, ow - 1 do
+      local c = img:getPixel(gx, gy)
+      if pc.rgbaA(c) < 128 then line[#line + 1] = "."
+      else line[#line + 1] = CH:sub(nearest(pc.rgbaR(c), pc.rgbaG(c), pc.rgbaB(c)), (nearest(pc.rgbaR(c), pc.rgbaG(c), pc.rgbaB(c))) + 1) end
+    end
+    print(line[#line] and table.concat(line) or "")
+  end
+  s:close()
+  sp:close()
+end
+`
+          const { code, output } = await runLua(lua, 180000)
+          return { content: (code === 0 ? "" : `exit=${code}\n`) + output }
+        },
+      })
+
+      // -- fetch: download a reference image from the web ---------------------
+      editor.add({
+        name: "fetch",
+        description:
+          "Download a reference image URL (png/gif/jpg/webp) into <output_dir>/ref/ and return the " +
+          "local path (then run aseprite.analyze on it). Use websearch first to find pages, then " +
+          "pick a direct image URL from the page.",
+        input: {
+          type: "object",
+          properties: {
+            url: { type: "string", description: "direct image URL (https://...)" },
+            name: { type: "string", description: "optional local name without extension, default from URL" },
+          },
+          required: ["url"],
+          additionalProperties: false,
+        },
+        options: { namespace: "aseprite", codemode: true },
+        execute: async (input: any) => {
+          const url = String(input.url || "").trim()
+          if (!/^https?:\/\//i.test(url)) return { content: "ERROR: url must start with http(s)://" }
+          let res: Response
+          try {
+            res = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(30000) })
+          } catch (e: any) {
+            return { content: "ERROR: download failed: " + String(e?.message || e) }
+          }
+          if (!res.ok) return { content: `ERROR: HTTP ${res.status} for ${url}` }
+          const ct = (res.headers.get("content-type") || "").toLowerCase()
+          const extByCt: Record<string, string> = {
+            "image/png": ".png", "image/gif": ".gif", "image/jpeg": ".jpg", "image/webp": ".webp", "image/bmp": ".bmp",
+          }
+          let ext = extByCt[ct.split(";")[0].trim()] || ""
+          if (!ext) {
+            const m = url.split("?")[0].match(/\.(png|gif|jpe?g|webp|bmp)$/i)
+            if (!m) {
+              return {
+                content:
+                  `ERROR: URL is not a direct image (content-type: ${ct || "unknown"}). ` +
+                  "Open the page, find the <img> src / og:image URL, and fetch that instead.",
+              }
+            }
+            ext = "." + m[1].toLowerCase().replace("jpeg", "jpg")
+          }
+          const buf = Buffer.from(await res.arrayBuffer())
+          if (buf.length < 64) return { content: "ERROR: downloaded file too small (" + buf.length + " bytes)" }
+          if (buf.length > 20 * 1024 * 1024) return { content: "ERROR: image larger than 20 MB" }
+          const base =
+            (String(input.name || "").replace(/[^\w.-]+/g, "_").trim() ||
+              path.basename(url.split("?")[0]).replace(/\.[^.]+$/, "") || "ref") + ext
+          const dir = path.join(config.outputDir, "ref")
+          await fs.mkdir(dir, { recursive: true })
+          const file = path.join(dir, base)
+          await fs.writeFile(file, buf)
+          return { content: `SAVED ${file} (${Math.round(buf.length / 1024)} KB, ${ct.split(";")[0]})\nnext: aseprite.analyze { file: "${file.replace(/\\/g, "/")}" }` }
+        },
+      })
+
+      // -- compare: my drawing vs the reference, side by side -----------------
+      editor.add({
+        name: "compare",
+        description:
+          "Side-by-side ASCII of the reference and your drawing (same grid width) plus both " +
+          "palettes, so the model can self-check likeness: silhouette, colours, proportions.",
+        input: {
+          type: "object",
+          properties: {
+            reference: { type: "string", description: "path to the reference image" },
+            mine: { type: "string", description: "path to the sprite you drew (any format Aseprite opens)" },
+            max_cols: { type: "integer", description: "grid width per side, default 32 (max 48)" },
+          },
+          required: ["reference", "mine"],
+          additionalProperties: false,
+        },
+        options: { namespace: "aseprite", codemode: true },
+        execute: async (input: any) => {
+          const ref = String(input.reference || "")
+          const mine = String(input.mine || "")
+          if (!(await exists(ref))) return { content: "ERROR: file not found: " + ref }
+          if (!(await exists(mine))) return { content: "ERROR: file not found: " + mine }
+          const maxCols = Math.min(48, Math.max(8, Number(input.max_cols) > 0 ? Math.floor(Number(input.max_cols)) : 32))
+          const lua =
+            flattenAndReportLua(JSON.stringify(ref), maxCols, 16, "REF") +
+            "\nprint(string.rep('-', " + (maxCols + 8) + "))\n" +
+            flattenAndReportLua(JSON.stringify(mine), maxCols, 16, "MINE")
+          const { code, output } = await runLua(lua, 180000)
+          return { content: (code === 0 ? "" : `exit=${code}\n`) + output }
         },
       })
     })

@@ -10,6 +10,15 @@ AIprite 是一个 OpenCode 插件，用于驱动 Aseprite，支持完整的 Lua 
 - 画面特效：闪白、屏幕抖动、glitch 切片、RGB 错位、扫描线、暗角、胶片颗粒、爆炸、黑白板粉笔质感
 - 支持 16px 中文字形，可自定义输出目录
 
+## 模仿参考图(analyze / pixelize / fetch / compare)
+让 AI 照着参考画画,而不是凭空想象:
+- `aseprite.analyze` — 参考图 → 主色板(hex+占比)+ ASCII 像素网格,模型直接"看懂"构图与用色
+- `aseprite.pixelize` — 任意图(照片/大图/截图)→ 目标尺寸 + 限色量化,输出像素画底稿 PNG + 同款报告,拿来当起手稿
+- `aseprite.fetch` — 下载图片直链到 `<output_dir>/ref/`(先用 websearch 找页面,再取 `<img>` 直链),回来自动提示 analyze
+- `aseprite.compare` — 成品 vs 参考图同宽并排 ASCII + 两份色板,模型自查"像不像"再迭代
+
+典型工作流:`fetch`(或用户本地图)→ `analyze` 读色板和网格 → `pixelize` 出底稿(要"像")或照网格临摹(要"风格")→ 画完 `compare` 自查 → 迭代。
+
 ## 安装
 1. 安装 OpenCode
 2. 在 OpenCode 中安装 AIprite 插件

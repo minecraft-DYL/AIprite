@@ -249,27 +249,23 @@ local JPAL = {
   g = { 250, 226, 252 }, d = { 116, 50, 132 }, t = { 148, 72, 166 }, T = { 96, 44, 112 },
 }
 
+-- Clawd: traced from the official sprite (D:/else/clawd.png -> pixelize 34x23,
+-- body crop 16x10): warm body, two square eyes, four-part feet, symmetric on col 7.
 local CLAWD = {
-  "......oooooo.....",
-  "....oobbbbbboo...",
-  "...obbbbbbbbbbo..",
-  "..obbbbbbbbbbbbo.",
-  "..obbkkkbbkkkbbo.",
-  "..obbbbbbbbbbbbo.",
-  "..obbbbbbbbbbbbo.",
-  ".obbbbbbbbbbbbbbo",
-  ".obbbbbbbbbbbbbbo",
-  "oobbbbbbbbbbbbboo",
-  ".obbbbbbbbbbbbbbo",
-  "..obbbbbbbbbbbbo.",
-  "...obbbbbbbbbbo..",
-  ".....obo..obo....",
-  ".....oo....oo....",
+  "..ooooooooooo...",
+  "..ooooooooooo...",
+  "ooookoooooookooo",
+  "ooookoooooookooo",
+  "ooooooooooooooo.",
+  "..ooooooooooo...",
+  "..ooooooooooo...",
+  "..ooooooooooo...",
+  "..oo.oo.oo.oo...",
+  "..oo.oo.oo.oo...",
 }
 local CPAL = {
-  o = { 158, 70, 44 },
-  b = { 236, 132, 92 },
-  k = { 30, 20, 18 },
+  o = { 220, 116, 84 },
+  k = { 84, 52, 44 },
 }
 
 local DOTS = {
@@ -881,14 +877,14 @@ local function scenePrinciple(img, t)
   local walk = clampv(t / 1.2, 0, 1)
   local cx = math.floor(26 + (targetX - 26) * math.min(1, walk))
   local bob = (t < 1.2) and math.floor(math.abs(math.sin(t * 14)) * 2) or 0
-  sprite(img, CLAWD, CPAL, cx, 130 - bob, 2)
+  sprite(img, CLAWD, CPAL, cx, 140 - bob, 2)
   -- laser pointer: beam from the right claw to the tip of the word being written
   if written > 0 then
     local s = STEPS[written]
     local label = typed(s.label, (t - STEP_AT[written]) - 0.15, 0.3)
     local lx = s.x + math.floor((s.w - textWidth(s.label, 1)) / 2) + textWidth(label, 1)
     local ly = s.y + 9
-    line(img, cx + 33, 148, lx, ly, C.red)
+    line(img, cx + 30, 146, lx, ly, C.red)
     disc(img, lx, ly, 1, { 255, 170, 130 })
     if math.floor(t * 10) % 2 == 0 then
       img:drawPixel(lx + 1, ly - 1, rgba(C.yellow))
