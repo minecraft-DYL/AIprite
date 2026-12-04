@@ -250,21 +250,21 @@ local JPAL = {
 }
 
 local CLAWD = {
-  ".................",
-  "......oooo.......",
-  ".....obbbbo......",
-  "....obbbbbbo.....",
-  "...obbbbbbbbo....",
-  "...obkkbbkkbo....",
-  "...obkkbbkkbo....",
-  "...obbbbbbbbo....",
-  "..oobbbbbbbboo...",
-  ".obbo.obbbbo.obbo",
-  ".obo..obbbbo..obo",
-  "..o...oooo...o...",
-  "......o..o.......",
-  ".....oo..oo......",
-  ".................",
+  "......oooooo.....",
+  "....oobbbbbbboo..",
+  "...obbbbbbbbbbo..",
+  "..obbbbbbbbbbbbo.",
+  "..obkkkbbkkkbo...",
+  "..obkkkbbkkkbo...",
+  "..obbbbbbbbbbbbo.",
+  ".oobbbbbbbbbbbbo.",
+  ".obbbbbbbbbbbbbo.",
+  "oobbbbbbbbbbbbboo",
+  ".obbbbbbbbbbbbbo.",
+  ".obbbbbbbbbbbbbo.",
+  "...obbbbbbbbbbo..",
+  ".....obo...obo...",
+  ".....oo....oo....",
 }
 local CPAL = {
   o = { 158, 70, 44 },
@@ -339,49 +339,41 @@ end
 -- Opening: white curtain on the right, "AI" revealed by a white flash mask,
 -- "PRITE" revealed from under a black mask, then the logo unifies.
 
-local SPLIT = 115
+local SPLIT = 160
 
 local function sceneOpen(img, t)
   img:clear(rgba(C.bg0))
   local logoY, scl = 58, 5
 
   if t < 3.40 then
-    -- white curtain slides down over the right half
+    -- split masks in the style of 术曲「歌姫失格」: white on the left (AI),
+    -- black on the right (the R side). Just before the drop both masks flicker.
     if t >= 0.30 then
-      local p = clampv((t - 0.30) / 0.45, 0, 1)
-      local y = math.floor(-H + p * H)
-      rect(img, SPLIT, math.max(0, y), W - SPLIT, H - math.max(0, y), C.white)
-    end
-
-    -- left: AI (white on black) behind a white flash mask
-    if t >= 0.95 then
-      text(img, "AI", 60, logoY, scl, C.white)
-      if t < 1.08 then
-        rect(img, 58, logoY - 3, textWidth("AI", scl) + 4, 7 * scl + 6, C.white)
+      -- fixed split: white on the left (AI), black on the right (the R side)
+      rect(img, 0, 0, SPLIT, H, C.white)
+      rect(img, SPLIT, 0, W - SPLIT, H, C.bg0)
+      -- the two words blink out for a frame now and then, then vanish (歌姫失格)
+      local shown = t < 2.93 and math.floor((t - 0.55) / 0.0667) % 7 ~= 3
+      if t >= 0.55 and shown then
+        text(img, "AI", 52, logoY, scl, C.black)
+        text(img, "PRITE", SPLIT + 4, logoY, scl, C.white)
       end
-    end
-
-    -- right: PRITE (black on white) under a black mask that lifts away
-    if t >= 1.10 then
-      text(img, "PRITE", SPLIT, logoY, scl, C.black)
-      local lift = clampv((t - 1.55) / 0.55, 0, 1)
-      if lift < 1 then
-        local my = logoY - 3 - lift * 90
-        rect(img, SPLIT - 3, my, textWidth("PRITE", scl) + 6, 7 * scl + 6, C.bg0)
+      if t >= 2.2 then
+        -- tagline straddles the seam: black letters on the white half, white on the black half
+        local tag = "AN OPENCODE PLUGIN"
+        local tx0 = math.floor((W - textWidth(tag, 1)) / 2)
+        for i = 1, #tag do
+          local chx = tx0 + (i - 1) * 6
+          text(img, tag:sub(i, i), chx, 122, 1, chx + 3 < SPLIT and C.black or C.white)
+        end
       end
-    end
-
-    -- tagline
-    if t >= 2.55 then
-      local a = clampv((t - 2.55) / 0.4, 0, 1)
-      textCenter(img, "AN OPENCODE PLUGIN", 122, 1, a > 0.5 and C.text or C.dim)
     end
   else
     -- unify: the white half wipes upward, then the logo snaps together
     local p = clampv((t - 3.40) / 0.55, 0, 1)
     if p < 1 then
       text(img, "PRITE", SPLIT, logoY, scl, C.black)
-      text(img, "AI", 60, logoY, scl, C.white)
+      text(img, "AI", 52, logoY, scl, C.white)
       rect(img, SPLIT, -math.floor(p * H), W - SPLIT, H, C.white)
     elseif t < 4.05 then
       rect(img, 0, 0, W, H, C.white)
@@ -390,15 +382,6 @@ local function sceneOpen(img, t)
       local u = clampv((t - 4.15) / 0.5, 0, 1)
       rect(img, 57, 104, math.floor(205 * u), 2, C.cyan)
       textCenter(img, "AI-DRAWN PIXEL ART", 122, 1, C.dim)
-    end
-  end
-
-  -- sparkles
-  for i = 1, 7 do
-    local sx = 20 + (i * 43) % 280
-    local sy = 20 + (i * 61) % 60
-    if (math.floor(t * 6) + i) % 7 < 2 then
-      rect(img, sx, sy, 2, 2, i % 2 == 0 and C.cyan or C.purple)
     end
   end
 
@@ -426,34 +409,57 @@ local MILESTONES = {
   { year = "2026", label = "AIPRITE", pos = 0.96 },
 }
 
+-- pixel-art fish, facing right; two frames so the tail flicks
+local FPAL = {
+  f = { 226, 118, 52 },  -- fins
+  d = { 206, 102, 44 },  -- back
+  o = { 242, 140, 66 },  -- body
+  l = { 252, 186, 120 }, -- belly
+  t = { 190, 92, 40 },   -- tail
+  w = { 255, 255, 255 },
+  k = { 24, 16, 12 },
+}
+local FISH_A = {
+  "......fff........",
+  ".....fffff.......",
+  "....doooooo......",
+  ".tdoooooooooo....",
+  ".dooooooooooowk..",
+  "ttooollllllllllk.",
+  ".tolllllllllll...",
+  ".tlllllllllll....",
+  "..lllllllll......",
+  "....ff.ff........",
+}
+local FISH_B = {
+  "......fff........",
+  ".....fffff.......",
+  "....doooooo......",
+  "tdoooooooooo.....",
+  ".dooooooooooowk..",
+  "ttooollllllllllk.",
+  ".tolllllllllll...",
+  "tlllllllllll.....",
+  "..lllllllll......",
+  "....ff.ff........",
+}
+
 local function drawFish(img, x, y, t)
-  -- tail
-  for i = 0, 5 do
-    line(img, x - 1, y + 4, x - 6, y + 1 + i, { 214, 108, 48 })
-  end
-  for i = 0, 5 do
-    line(img, x - 1, y + 4, x - 6, y + 6 - i, { 214, 108, 48 })
-  end
-  disc(img, x + 4, y + 4, 4, { 242, 140, 66 })
-  rect(img, x + 1, y + 1, 7, 7, { 242, 140, 66 })
-  disc(img, x + 4, y + 4, 4, { 242, 140, 66 })
-  rect(img, x + 1, y + 2, 5, 5, { 250, 176, 104 })
-  rect(img, x + 6, y + 2, 1, 1, C.white)
-  rect(img, x + 7, y + 2, 1, 1, C.black)
+  sprite(img, math.floor(t * 3) % 2 == 0 and FISH_A or FISH_B, FPAL, x, y, 2)
 end
 
 local function sceneOrigin(img, t)
   if t < 7 then
     -- ---------------- ocean ----------------
     img:drawImage(oceanGrad)
-    -- light shafts
+    -- light shafts: narrow and soft, 2px core + 1px edge
     for i = 1, 4 do
       local ox = (i * 70 + math.floor(t * 5)) % 360 - 40
       for y = 0, 120 do
         local x = ox + math.floor(y * 0.35)
-        for w = 0, 5 do
+        for w = 0, 2 do
           if x + w >= 0 and x + w < W then
-            img:drawPixel(x + w, y, rgba({ 30, 96, 130 }))
+            img:drawPixel(x + w, y, rgba(w == 1 and { 24, 82, 112 } or { 30, 96, 130 }))
           end
         end
       end
@@ -481,10 +487,22 @@ local function sceneOrigin(img, t)
         img:drawPixel(sx + 1 + math.floor(sway), y, rgba({ 22, 74, 52 }))
       end
     end
-    -- sand
+    -- sand: two calm layers + sparse pebbles, no busy checkerboard
     for y = H - 16, H - 1 do
+      local c = (y < H - 9) and { 128, 112, 78 } or { 98, 86, 60 }
       for x = 0, W - 1 do
-        if (x * 7 + y * 13) % 11 < 6 then img:drawPixel(x, y, rgba(C.sand)) end
+        img:drawPixel(x, y, rgba(c))
+      end
+    end
+    rect(img, 0, H - 16, W, 1, { 146, 128, 90 })
+    for y = H - 15, H - 1 do
+      for x = 0, W - 1 do
+        local hsh = (x * 13 + y * 7 + (x * y) % 17) % 53
+        if hsh == 0 then
+          img:drawPixel(x, y, rgba({ 150, 134, 96 }))
+        elseif hsh == 1 then
+          img:drawPixel(x, y, rgba({ 78, 68, 48 }))
+        end
       end
     end
     -- fish
@@ -839,21 +857,20 @@ local function scenePrinciple(img, t)
   local cx = math.floor(26 + (targetX - 26) * math.min(1, walk))
   local bob = (t < 1.2) and math.floor(math.abs(math.sin(t * 14)) * 2) or 0
   sprite(img, CLAWD, CPAL, cx, 130 - bob, 2)
-  -- chalk arm
+  -- laser pointer: beam from the right claw to the tip of the word being written
   if written > 0 then
     local s = STEPS[written]
-    local ax = cx + 18
-    local ay = 140
-    line(img, ax, ay, s.x + 10, s.y + 18, { 240, 240, 240 })
-  end
-  -- chalk dust
-  if written > 0 and (t - STEP_AT[written]) < 0.6 then
-    for i = 1, 6 do
-      local px = STEPS[written].x + math.random(0, STEPS[written].w)
-      local py = STEPS[written].y + math.random(0, 16)
-      img:drawPixel(px, py, rgba({ 220, 230, 215 }))
+    local label = typed(s.label, (t - STEP_AT[written]) - 0.15, 0.3)
+    local lx = s.x + math.floor((s.w - textWidth(s.label, 1)) / 2) + textWidth(label, 1)
+    local ly = s.y + 9
+    line(img, cx + 33, 148, lx, ly, C.red)
+    disc(img, lx, ly, 1, { 255, 170, 130 })
+    if math.floor(t * 10) % 2 == 0 then
+      img:drawPixel(lx + 1, ly - 1, rgba(C.yellow))
+      img:drawPixel(lx - 1, ly + 1, rgba(C.yellow))
     end
   end
+  -- chalk dust removed: the laser pointer leaves no dust
 
   if t > 10.5 then
     textCenter(img, "FULL LUA API / ANY COMMAND", 34, 1, C.cyan)
